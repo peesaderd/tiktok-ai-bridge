@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Avatar — Live Stream Dashboard</title>
+<!-- Open Design Theme -->
+<style>
+/* ─── Open Design Tokens ──────────────────────────── */
+:root {
+  --bg: #f4efe6;
+  --bg-panel: #ffffff;
+  --text: #1a1a1a;
+  --text-soft: #6b7280;
+  --text-strong: #111111;
+  --accent: #c96442;
+  --accent-soft: color-mix(in srgb, #c96442 22%, var(--bg-panel));
+  --accent-tint: color-mix(in srgb, #c96442 12%, var(--bg-panel));
+  --accent-hover: color-mix(in srgb, #c96442 90%, var(--text-strong));
+  --border: #e5e2db;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-lg: 0 10px 40px rgba(0,0,0,0.08);
+  --transition: 0.2s cubic-bezier(0.16,1,0.3,1);
+}
+
+[data-theme="dark"] {
+  --bg: #1a1a1a;
+  --bg-panel: #242424;
+  --text: #e5e5e5;
+  --text-soft: #9ca3af;
+  --text-strong: #fafafa;
+  --accent: #e8835a;
+  --accent-soft: color-mix(in srgb, #e8835a 22%, var(--bg-panel));
+  --accent-tint: color-mix(in srgb, #e8835a 12%, var(--bg-panel));
+  --border: #333333;
+  --shadow: 0 1px 3px rgba(0,0,0,0.2), 0 1px 2px rgba(0,0,0,0.15);
+  --shadow-lg: 0 10px 40px rgba(0,0,0,0.3);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  transition: var(--transition);
+  min-height: 100vh;
+}
+
+/* ─── Layout ─────────────────────────────────────── */
+.app-shell {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: 100vh;
+}
+
+/* ─── Sidebar ────────────────────────────────────── */
+.sidebar {
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  padding: 24px 16px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.sidebar-logo {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-strong);
+  margin-bottom: 32px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar-logo span { color: var(--accent); }
+
+.nav-group {
+  margin-bottom: 24px;
+}
+
+.nav-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-soft);
+  margin-bottom: 8px;
+  padding: 0 12px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: var(--transition);
+  margin-bottom: 2px;
+}
+
+.nav-item:hover { background: var(--accent-tint); }
+.nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+.nav-item .icon { font-size: 18px; width: 24px; text-align: center; }
+
+/* ─── Main ───────────────────────────────────────── */
+.main {
+  padding: 32px 40px;
+  max-width: 1200px;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 32px;
+}
+
+.page-title { font-size: 28px; font-weight: 700; color: var(--text-strong); }
+.page-subtitle { font-size: 14px; color: var(--text-soft); margin-top: 4px; }
+
+/* ─── Stats Grid ─────────────────────────────────── */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.stat-card {
+  background: var(--bg-panel);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  transition: var(--transition);
+}
+
+.stat-card:hover { box-shadow: var(--shadow-lg); }
+
+.stat-label { font-size: 13px; color: var(--text-soft); font-weight: 500; }
+.stat-value { font-size: 32px; font-weight: 700; color: var(--text-strong); margin: 4px 0; }
+.stat-change { font-size: 13px; color: #10b981; display: flex; align-items: center; gap: 4px; }
+
+/* ─── Section ────────────────────────────────────── */
+.section {
+  background: var(--bg-panel);
+  border-radius: var(--radius);
+  padding: 24px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  margin-bottom: 24px;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.section-title { font-size: 16px; font-weight: 600; color: var(--text-strong); }
+.section-desc { font-size: 13px; color: var(--text-soft); }
+
+/* ─── Avatar Preview ────────────────────────────── */
+.avatar-preview-grid {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.avatar-frame {
+  width: 200px;
+  height: 260px;
+  background: linear-gradient(135deg, #f5f0eb, #e8e0d8);
+  border-radius: var(--radius);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 80px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+
+.avatar-frame canvas { width: 100%; height: 100%; }
+.avatar-frame .placeholder { opacity: 0.3; }
+
+.avatar-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ─── Buttons ────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  border: none;
+  cursor: pointer;
+  transition: var(--transition);
+  text-decoration: none;
+}
+
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+.btn-secondary { background: var(--accent-tint); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { background: var(--accent-soft); }
+.btn-success { background: #10b981; color: #fff; }
+.btn-success:hover { background: #059669; }
+.btn-danger { background: #ef4444; color: #fff; }
+.btn-danger:hover { background: #dc2626; }
+.btn-sm { padding: 6px 14px; font-size: 13px; }
+.btn-lg { padding: 14px 28px; font-size: 16px; }
+.btn-icon { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; }
+
+/* ─── Form ───────────────────────────────────────── */
+.form-group { margin-bottom: 16px; }
+.form-label { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.form-input, .form-select {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-family: inherit;
+  background: var(--bg-panel);
+  color: var(--text);
+  transition: var(--transition);
+}
+
+.form-input:focus, .form-select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+/* ─── Status Badge ──────────────────────────────── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.badge-live { background: #dcfce7; color: #166534; }
+.badge-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #10b981; animation: pulse 1.5s infinite; }
+.badge-offline { background: #f3f4f6; color: #6b7280; }
+.badge-error { background: #fee2e2; color: #991b1b; }
+.badge-connecting { background: #fef3c7; color: #92400e; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* ─── Chat Log ───────────────────────────────────── */
+.chat-log {
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-entry {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  align-items: start;
+}
+
+.chat-entry:hover { background: var(--accent-tint); }
+.chat-entry .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.chat-entry .msg-user { font-weight: 600; color: var(--text-strong); }
+.chat-entry .msg-text { color: var(--text); }
+.chat-entry .msg-time { font-size: 12px; color: var(--text-soft); white-space: nowrap; }
+
+.chat-entry.ai .avatar { background: #dbeafe; }
+.chat-entry.ai .msg-user { color: var(--accent); }
+
+/* ─── Toggle Switch ──────────────────────────────── */
+.toggle {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+}
+
+.toggle input { opacity: 0; width: 0; height: 0; }
+
+.toggle .slider {
+  position: absolute;
+  inset: 0;
+  background: #d1d5db;
+  border-radius: 24px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.toggle .slider::before {
+  content: '';
+  position: absolute;
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background: white;
+  border-radius: 50%;
+  transition: var(--transition);
+}
+
+.toggle input:checked + .slider { background: var(--accent); }
+.toggle input:checked + .slider::before { transform: translateX(20px); }
+
+/* ─── Mode Selector ──────────────────────────────── */
+.mode-selector {
+  display: flex;
+  gap: 8px;
+}
+
+.mode-btn {
+  flex: 1;
+  padding: 12px;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  cursor: pointer;
+  text-align: center;
+  transition: var(--transition);
+  font-family: inherit;
+}
+
+.mode-btn:hover { border-color: var(--accent-soft); }
+.mode-btn.active { border-color: var(--accent); background: var(--accent-tint); }
+.mode-btn .mode-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+.mode-btn .mode-label { font-size: 12px; font-weight: 600; color: var(--text); }
+
+/* ─── Platform Status ────────────────────────────── */
+.platform-list {
+  display: grid;
+  gap: 12px;
+}
+
+.platform-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.platform-info { display: flex; align-items: center; gap: 12px; }
+.platform-icon { font-size: 24px; }
+.platform-name { font-weight: 600; }
+.platform-desc { font-size: 13px; color: var(--text-soft); }
+
+/* ─── Tabs ───────────────────────────────────────── */
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+
+.tab {
+  padding: 10px 20px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-soft);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: var(--transition);
+}
+
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ─── Theme toggle ───────────────────────────────── */
+.theme-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 20px;
+  padding: 4px;
+  color: var(--text-soft);
+}
+
+/* ─── Toast / Alert ──────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 100;
+  opacity: 0;
+  transform: translateY(20px);
+  transition: var(--transition);
+}
+
+.toast.show { opacity: 1; transform: translateY(0); }
+.toast-success { border-left: 4px solid #10b981; }
+.toast-error { border-left: 4px solid #ef4444; }
+.toast-info { border-left: 4px solid var(--accent); }
+
+/* ─── Responsive ─────────────────────────────────── */
+@media (max-width: 768px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .stats-grid { grid-template-columns: 1fr 1fr; }
+  .form-row { grid-template-columns: 1fr; }
+  .main { padding: 20px; }
+}
+
+/* ─── Loading ────────────────────────────────────── */
+.loading-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- ═══ Sidebar ═══ -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <span>✦</span> AI <span>Avatar</span>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">Main</div>
+      <a class="nav-item active" href="#" data-page="dashboard">
+        <span class="icon">📊</span> Dashboard
+      </a>
+      <a class="nav-item" href="#" data-page="avatar">
+        <span class="icon">🎭</span> Avatar
+      </a>
+      <a class="nav-item" href="#" data-page="stream">
+        <span class="icon">📡</span> Live Stream
+      </a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">Content</div>
+      <a class="nav-item" href="#" data-page="knowledge">
+        <span class="icon">📚</span> Knowledge Base
+      </a>
+      <a class="nav-item" href="#" data-page="simulator">
+        <span class="icon">🧪</span> Simulator
+      </a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">System</div>
+      <a class="nav-item" href="#" data-page="logs">
+        <span class="icon">📋</span> Logs
+      </a>
+      <a class="nav-item" href="#" data-page="settings">
+        <span class="icon">⚙️</span> Settings
+      </a>
+    </div>
+  </aside>
+
+  <!-- ═══ Main ═══ -->
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title" id="page-title">Dashboard</h1>
+        <p class="page-subtitle" id="page-subtitle">AI Avatar Live Stream Management</p>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;">
+        <span class="badge badge-connecting" id="status-badge">⏳ กำลังเชื่อมต่อ</span>
+        <button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme">🌓</button>
+      </div>
+    </div>
+
+    <!-- ═══ Stats Grid ═══ -->
+    <div class="stats-grid" id="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Comments</div>
+        <div class="stat-value" id="stat-comments">0</div>
+        <div class="stat-change">+ สด</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">AI Replies</div>
+        <div class="stat-value" id="stat-replies">0</div>
+        <div class="stat-change">🤖 อัตโนมัติ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Gifts</div>
+        <div class="stat-value" id="stat-gifts">0</div>
+        <div class="stat-change">🎁 รับ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Duration</div>
+        <div class="stat-value" id="stat-duration">00:00</div>
+        <div class="stat-change">🟢 Online</div>
+      </div>
+    </div>
+
+    <!-- ═══ Content Area ═══ -->
+    <div id="content-area">
+      <!-- DYNAMIC CONTENT LOADS HERE -->
+    </div>
+  </main>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ================================================================
+// AI Avatar Dashboard
+// ================================================================
+
+const API = {
+  module: 'http://localhost:8191',
+  rag: 'http://localhost:8188',
+};
+
+const state = {
+  stats: { comments: 0, replies: 0, gifts: 0, startTime: Date.now() },
+  platform: { status: 'disconnected' },
+  theme: localStorage.getItem('avatar-theme') || 'light',
+  ws: null,
+};
+
+// ─── Theme ─────────────────────────────────────────
+function toggleTheme() {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  localStorage.setItem('avatar-theme', state.theme);
+}
+
+// ─── Toast ─────────────────────────────────────────
+function showToast(msg, type = 'info') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `toast toast-${type} show`;
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.className = `toast toast-${type}`, 3000);
+}
+
+// ─── Stats Update ──────────────────────────────────
+async function refreshStats() {
+  try {
+    const resp = await fetch(`${API.module}/health`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+
+    document.getElementById('stat-comments').textContent = data.stats?.comments_total || 0;
+    document.getElementById('stat-replies').textContent = data.stats?.replies_total || 0;
+    document.getElementById('stat-gifts').textContent = data.stats?.gifts_total || 0;
+
+    const dur = Math.floor((Date.now() - new Date(data.stats?.started_at).getTime()) / 1000);
+    const m = Math.floor(dur / 60);
+    const s = dur % 60;
+    document.getElementById('stat-duration').textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+
+    // Platform status
+    const platform = data.platforms?.tiktok || {};
+    const badge = document.getElementById('status-badge');
+    if (platform.status === 'connected') {
+      badge.className = 'badge badge-live';
+      badge.textContent = `🔴 LIVE @${platform.username}`;
+    } else if (platform.status === 'connecting') {
+      badge.className = 'badge badge-connecting';
+      badge.textContent = '⏳ กำลังเชื่อมต่อ';
+    } else {
+      badge.className = 'badge badge-offline';
+      badge.textContent = '⚫ ออฟไลน์';
+    }
+  } catch(e) {
+    document.getElementById('status-badge').className = 'badge badge-error';
+    document.getElementById('status-badge').textContent = '❌ ระบบไม่พร้อม';
+  }
+}
+
+// ─── Navigation ────────────────────────────────────
+const PAGES = {
+  dashboard: renderDashboard,
+  avatar: renderAvatar,
+  stream: renderStream,
+  knowledge: renderKnowledge,
+  simulator: renderSimulator,
+  logs: renderLogs,
+  settings: renderSettings,
+};
+
+function navigate(page) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.querySelector(`.nav-item[data-page="${page}"]`)?.classList.add('active');
+
+  const titles = {
+    dashboard: ['Dashboard', 'AI Avatar Live Stream Management'],
+    avatar: ['Avatar', 'Configure your AI character'],
+    stream: ['Live Stream', 'Platform connection settings'],
+    knowledge: ['Knowledge Base', 'Manage RAG documents per tenant'],
+    simulator: ['Simulator', 'Test the avatar offline'],
+    logs: ['Logs', 'System activity log'],
+    settings: ['Settings', 'System configuration'],
+  };
+
+  document.getElementById('page-title').textContent = titles[page]?.[0] || 'Dashboard';
+  document.getElementById('page-subtitle').textContent = titles[page]?.[1] || '';
+
+  const content = document.getElementById('content-area');
+  content.innerHTML = '<div style="display:flex;justify-content:center;padding:40px;"><div class="loading-spinner"></div></div>';
+
+  if (PAGES[page]) {
+    setTimeout(() => PAGES[page](content), 100);
+  }
+}
+
+document.querySelectorAll('.nav-item').forEach(el => {
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    navigate(el.dataset.page);
+  });
+});
+
+// ─── Dashboard Page ────────────────────────────────
+function renderDashboard(el) {
+  el.innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;">
+      <div class="section">
+        <div class="section-header">
+          <div>
+            <div class="section-title">Live Chat Log</div>
+            <div class="section-desc">Recent comments from viewers</div>
+          </div>
+        </div>
+        <div class="chat-log" id="chat-log">
+          <div style="color:var(--text-soft);font-size:13px;padding:20px;text-align:center;">⏳ รอข้อความ...</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-header">
+          <div>
+            <div class="section-title">Quick Actions</div>
+            <div class="section-desc">Control your AI Avatar</div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <button class="btn btn-primary btn-lg" onclick="startSimulator()">
+            🧪 เปิด Simulator
+          </button>
+          <button class="btn btn-secondary" onclick="stopSimulator()">
+            ⏹ หยุด Simulator
+          </button>
+          <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;">
+          <div style="display:flex;gap:12px;align-items:center;">
+            <label class="toggle">
+              <input type="checkbox" id="auto-reply-toggle">
+              <span class="slider"></span>
+            </label>
+            <span style="font-size:14px;font-weight:500;">Auto-Reply</span>
+          </div>
+          <div style="display:flex;gap:12px;align-items:center;">
+            <label class="toggle">
+              <input type="checkbox" id="auto-speak-toggle" checked>
+              <span class="slider"></span>
+            </label>
+            <span style="font-size:14px;font-weight:500;">Voice (TTS)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ─── Avatar Page ──────────────────────────────────
+function renderAvatar(el) {
+  el.innerHTML = `
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Avatar Mode</div>
+          <div class="section-desc">Choose your avatar style</div>
+        </div>
+      </div>
+      <div class="mode-selector">
+        <button class="mode-btn active" onclick="selectMode('2d',this)">
+          <span class="mode-icon">🎨</span>
+          <span class="mode-label">2D Anime</span>
+        </button>
+        <button class="mode-btn" onclick="selectMode('3d',this)">
+          <span class="mode-icon">🎲</span>
+          <span class="mode-label">3D Chibi</span>
+        </button>
+        <button class="mode-btn" onclick="selectMode('real',this)">
+          <span class="mode-icon">📸</span>
+          <span class="mode-label">Realistic</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Character Settings</div>
+          <div class="section-desc">Customize your AI Avatar</div>
+        </div>
+        <button class="btn btn-primary" onclick="showToast('Avatar updated!', 'success')">💾 Save</button>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Avatar Name</label>
+          <input class="form-input" value="AI แม่ค้า" placeholder="ชื่อ Avatar">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Voice Speed</label>
+          <select class="form-select">
+            <option>0.8x (ช้า)</option>
+            <option selected>1.0x (ปกติ)</option>
+            <option>1.2x (เร็ว)</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Personality</label>
+          <select class="form-select">
+            <option>เป็นกันเอง</option>
+            <option selected>สุภาพ เป็นทางการ</option>
+            <option>ตลก เฮฮา</option>
+            <option>ขายของตรงไปตรงมา</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Language</label>
+          <select class="form-select">
+            <option selected>ภาษาไทย</option>
+            <option>English</option>
+            <option>ไทย + English</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Photo Upload</div>
+          <div class="section-desc">สำหรับ Realistic Avatar mode</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:16px;align-items:center;">
+        <div style="width:80px;height:80px;border-radius:50%;background:var(--accent-tint);display:flex;align-items:center;justify-content:center;font-size:32px;border:2px dashed var(--border);">📷</div>
+        <div>
+          <button class="btn btn-primary btn-sm" onclick="showToast('Upload photo via avatar-real.html', 'info')">อัปโหลดรูป</button>
+          <p style="font-size:13px;color:var(--text-soft);margin-top:4px;">รูปหน้าตรง แสงสว่าง 1800×1800px</p>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ─── Stream Page ───────────────────────────────────
+function renderStream(el) {
+  el.innerHTML = `
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Platform Connection</div>
+          <div class="section-desc">Connect to live streaming platforms</div>
+        </div>
+      </div>
+      <div class="platform-list">
+        <div class="platform-item">
+          <div class="platform-info">
+            <span class="platform-icon">🎵</span>
+            <div>
+              <div class="platform-name">TikTok Live</div>
+              <div class="platform-desc">@peesaderd</div>
+            </div>
+          </div>
+          <div>
+            <span class="badge badge-offline" id="tiktok-status">⚫ ออฟไลน์</span>
+            <button class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="connectTikTok()">เชื่อมต่อ</button>
+          </div>
+        </div>
+        <div class="platform-item">
+          <div class="platform-info">
+            <span class="platform-icon">📘</span>
+            <div>
+              <div class="platform-name">Facebook Live</div>
+              <div class="platform-desc">Coming soon</div>
+            </div>
+          </div>
+          <span class="badge badge-offline">🚧 เร็วๆนี้</span>
+        </div>
+        <div class="platform-item">
+          <div class="platform-info">
+            <span class="platform-icon">▶️</span>
+            <div>
+              <div class="platform-name">YouTube Live</div>
+              <div class="platform-desc">Coming soon</div>
+            </div>
+          </div>
+          <span class="badge badge-offline">🚧 เร็วๆนี้</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">OBS Overlay</div>
+          <div class="section-desc">Add to OBS Browser Source</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Avatar URL (OBS Browser Source)</label>
+        <input class="form-input" value="http://localhost:8888/obs-overlay/avatar-pro.html" readonly onclick="this.select();showToast('Copied!','success')">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Realistic Avatar URL</label>
+        <input class="form-input" value="http://localhost:8888/obs-overlay/avatar-real.html" readonly onclick="this.select();showToast('Copied!','success')">
+      </div>
+      <p style="font-size:13px;color:var(--text-soft);">Size: 1920×1080, transparent background</p>
+    </div>
+  `;
+}
+
+// ─── Knowledge Base ────────────────────────────────
+function renderKnowledge(el) {
+  el.innerHTML = `
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">RAG Documents</div>
+          <div class="section-desc">${documentCount} documents loaded</div>
+        </div>
+        <button class="btn btn-primary" onclick="reloadDocs()">🔄 Reload</button>
+      </div>
+      <div style="font-size:14px;color:var(--text-soft);padding:16px;background:var(--accent-tint);border-radius:var(--radius-sm);">
+        📚 24 documents — Thai labor law (8), Thai lessons (8), FAQ (8)
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Test Query</div>
+          <div class="section-desc">Try asking the AI Avatar</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;">
+        <input class="form-input" id="test-query" placeholder="พิมพ์คำถาม..." style="flex:1;">
+        <button class="btn btn-primary" onclick="testQuery()">🤖 ถาม</button>
+      </div>
+      <div id="query-result" style="margin-top:16px;padding:16px;border-radius:var(--radius-sm);border:1px solid var(--border);min-height:60px;font-size:14px;color:var(--text-soft);display:none;"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" onclick="quickQuery('ค่าแรงขั้นต่ำ')">ค่าแรงขั้นต่ำ</button>
+        <button class="btn btn-secondary btn-sm" onclick="quickQuery('ขอใบอนุญาตทำงาน')">ใบอนุญาตทำงาน</button>
+        <button class="btn btn-secondary btn-sm" onclick="quickQuery('สวัสดี')">สวัสดี</button>
+        <button class="btn btn-secondary btn-sm" onclick="quickQuery('สอนเลขไทย')">เลขไทย</button>
+      </div>
+    </div>
+  `;
+}
+
+let documentCount = 24;
+
+// ─── Simulator Page ────────────────────────────────
+function renderSimulator(el) {
+  el.innerHTML = `
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Live Simulator</div>
+          <div class="section-desc">Test the AI Avatar without TikTok</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-lg" id="sim-start-btn" onclick="startSimulator()">
+          ▶️ เริ่ม Simulator
+        </button>
+        <button class="btn btn-danger btn-lg" onclick="stopSimulator()">
+          ⏹ หยุด
+        </button>
+      </div>
+      <div style="margin-top:16px;display:flex;gap:12px;align-items:center;">
+        <label class="form-label" style="margin:0;">Interval:</label>
+        <select class="form-select" id="sim-interval" style="width:auto;">
+          <option value="3">3 วิ</option>
+          <option value="5" selected>5 วิ</option>
+          <option value="10">10 วิ</option>
+        </select>
+        <span id="sim-status" style="font-size:14px;color:var(--text-soft);">⏸ หยุดทำงาน</span>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Send Custom Message</div>
+          <div class="section-desc">Manually test a specific question</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;">
+        <input class="form-input" id="custom-msg" placeholder="พิมพ์ข้อความ..." style="flex:1;">
+        <button class="btn btn-primary" onclick="sendMessage()">💬 ส่ง</button>
+        <button class="btn btn-secondary" onclick="sendGift()">🎁 Gift</button>
+        <button class="btn btn-secondary" onclick="sendJoin()">👋 Join</button>
+      </div>
+    </div>
+  `;
+}
+
+// ─── Logs Page ─────────────────────────────────────
+function renderLogs(el) {
+  el.innerHTML = `
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Activity Log</div>
+          <div class="section-desc">Real-time events</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('log-content').innerHTML=''">🗑️ Clear</button>
+      </div>
+      <div id="log-content" style="font-family:monospace;font-size:12px;max-height:400px;overflow-y:auto;padding:8px;background:var(--bg);border-radius:var(--radius-sm);color:var(--text-soft);">
+        <div style="padding:20px;text-align:center;">📝 รอรับข้อมูล...</div>
+      </div>
+    </div>
+  `;
+}
+
+// ─── Settings Page ─────────────────────────────────
+function renderSettings(el) {
+  el.innerHTML = `
+    <div class="section">
+      <div class="section-header">
+        <div>
+          <div class="section-title">System Settings</div>
+          <div class="section-desc">Configuration</div>
+        </div>
+        <button class="btn btn-primary" onclick="showToast('Settings saved','success')">💾 Save</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label">RAG API URL</label>
+        <input class="form-input" value="${API.rag}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">OBS WebSocket Port</label>
+        <input class="form-input" value="8190">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Auto-Reply Cooldown (seconds)</label>
+        <input class="form-input" type="number" value="10">
+      </div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+      <div style="display:flex;gap:12px;">
+        <button class="btn btn-secondary" onclick="restartRAG()">🔄 Restart RAG</button>
+        <button class="btn btn-secondary" onclick="restartModule()">🔄 Restart Module</button>
+      </div>
+    </div>
+  `;
+}
+
+// ─── Actions ───────────────────────────────────────
+function selectMode(mode, btn) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  showToast(`Switched to ${mode} mode`, 'info');
+}
+
+async function startSimulator() {
+  const interval = document.getElementById('sim-interval')?.value || 5;
+  try {
+    const resp = await fetch(`${API.module}/simulator/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interval: parseInt(interval), mode: 'auto' }),
+    });
+    const data = await resp.json();
+    if (data.status === 'started') {
+      showToast(`✅ Simulator started (every ${interval}s)`, 'success');
+      document.getElementById('sim-status').textContent = '▶️ กำลังทำงาน';
+    }
+  } catch(e) {
+    showToast('❌ ไม่สามารถเริ่ม Simulator', 'error');
+  }
+}
+
+async function stopSimulator() {
+  try {
+    const resp = await fetch(`${API.module}/simulator/stop`, { method: 'POST' });
+    const data = await resp.json();
+    showToast('⏹ Simulator stopped', 'info');
+    document.getElementById('sim-status').textContent = '⏸ หยุดทำงาน';
+  } catch(e) {
+    showToast('❌ Error', 'error');
+  }
+}
+
+async function connectTikTok() {
+  showToast('🎵 ต้องใส่ TIKTOK_USERNAME ใน .env ก่อน', 'info');
+}
+
+async function testQuery() {
+  const q = document.getElementById('test-query').value;
+  if (!q) return;
+  await quickQuery(q);
+}
+
+async function quickQuery(query) {
+  const result = document.getElementById('query-result');
+  result.style.display = 'block';
+  result.innerHTML = '<div class="loading-spinner"></div><span style="margin-left:8px;">🤔 กำลังคิด...</span>';
+
+  try {
+    const resp = await fetch(`${API.rag}/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, language: 'th', top_k: 3 }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await resp.json();
+    result.innerHTML = `<strong>คุณ:</strong> ${query}<br><br><strong>AI:</strong> ${data.answer || 'ไม่พบคำตอบ'}`;
+  } catch(e) {
+    result.innerHTML = `❌ Error: ${e.message}`;
+  }
+}
+
+async function sendMessage() {
+  const msg = document.getElementById('custom-msg').value;
+  if (!msg) return;
+  try {
+    await fetch(`${API.module}/obs/broadcast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'comment', username: 'Admin', avatar: '👑', comment: msg }),
+    });
+    showToast('💬 Message sent', 'success');
+  } catch(e) { showToast('❌ Error', 'error'); }
+}
+
+async function sendGift() {
+  try {
+    await fetch(`${API.module}/obs/broadcast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'gift', username: 'Admin', avatar: '👑', gift_name: 'Rose', diamonds: 10 }),
+    });
+    showToast('🎁 Gift sent', 'success');
+  } catch(e) { showToast('❌ Error', 'error'); }
+}
+
+async function sendJoin() {
+  try {
+    await fetch(`${API.module}/obs/broadcast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'join', username: 'NewViewer', avatar: '👋' }),
+    });
+    showToast('👋 Join event sent', 'success');
+  } catch(e) { showToast('❌ Error', 'error'); }
+}
+
+async function reloadDocs() {
+  try {
+    const resp = await fetch(`${API.rag}/v1/default/reload`, { method: 'POST' });
+    const data = await resp.json();
+    showToast(`📚 ${data.documents_loaded} documents reloaded`, 'success');
+  } catch(e) { showToast('❌ Error', 'error'); }
+}
+
+async function restartRAG() {
+  try {
+    await fetch('http://localhost:8188/reload', { method: 'POST' });
+    showToast('🔄 RAG API restarted', 'success');
+  } catch(e) { showToast('❌ Error', 'error'); }
+}
+
+async function restartModule() {
+  showToast('🔄 Restarting...', 'info');
+  fetch('http://localhost:8191/restart', { method: 'POST' }).catch(() => {});
+  setTimeout(() => showToast('✅ Module restarted', 'success'), 3000);
+}
+
+// ─── WebSocket ─────────────────────────────────────
+function connectDashboardWS() {
+  try {
+    const ws = new WebSocket('ws://localhost:8190');
+    ws.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+
+        // Update stats
+        if (data.type === 'comment') {
+          addLogEntry(data.username, data.comment, 'user');
+        }
+        if (data.type === 'reply') {
+          addLogEntry('AI', data.answer, 'ai');
+          document.getElementById('stat-replies').textContent =
+            parseInt(document.getElementById('stat-replies').textContent || '0') + 1;
+        }
+      } catch(e) {}
+    };
+    ws.onclose = () => setTimeout(connectDashboardWS, 3000);
+  } catch(e) {}
+}
+
+function addLogEntry(username, text, type) {
+  const chatLog = document.getElementById('chat-log');
+  const logContent = document.getElementById('log-content');
+  if (!chatLog && !logContent) return;
+
+  const time = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+
+  if (chatLog) {
+    const entry = document.createElement('div');
+    entry.className = `chat-entry ${type}`;
+    entry.innerHTML = `
+      <div class="avatar">${type === 'ai' ? '🤖' : '👤'}</div>
+      <div>
+        <div class="msg-user">${username}</div>
+        <div class="msg-text">${text.length > 80 ? text.slice(0, 80) + '...' : text}</div>
+      </div>
+      <div class="msg-time">${time}</div>
+    `;
+    chatLog.appendChild(entry);
+    if (chatLog.children.length > 50) chatLog.removeChild(chatLog.firstChild);
+    chatLog.scrollTop = chatLog.scrollHeight;
+
+    // Remove the "waiting" placeholder
+    const placeholder = chatLog.querySelector('[style*="text-align:center"]');
+    if (placeholder) placeholder.remove();
+  }
+
+  if (logContent) {
+    const line = document.createElement('div');
+    line.style.padding = '2px 0';
+    line.textContent = `[${time}] ${type === 'ai' ? '🤖' : '💬'} ${username}: ${text.slice(0, 120)}`;
+    logContent.appendChild(line);
+    if (logContent.children.length > 200) logContent.removeChild(logContent.firstChild);
+    logContent.scrollTop = logContent.scrollHeight;
+
+    const placeholder = logContent.querySelector('[style*="text-align:center"]');
+    if (placeholder) placeholder.remove();
+  }
+}
+
+// ─── Init ──────────────────────────────────────────
+document.documentElement.setAttribute('data-theme', state.theme);
+
+refreshStats();
+setInterval(refreshStats, 5000);
+connectDashboardWS();
+
+// Auto-navigate to Dashboard
+navigate('dashboard');
+
+console.log(`
+╔══════════════════════════════════════╗
+║  AI Avatar Management Dashboard     ║
+║  ✦ Open Design UX                   ║
+╠══════════════════════════════════════╣
+║  Module:    ${API.module}   ║
+║  RAG:       ${API.rag}        ║
+║  WebSocket: ws://localhost:8190     ║
+╚══════════════════════════════════════╝
+`);
+</script>
+</body>
+</html>
