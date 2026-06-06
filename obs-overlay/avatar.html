@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Avatar — Live Stream</title>
+<style>
+/* =================================================================
+   AI Avatar Overlay — OBS Browser Source
+   - SVG character with anime-style design
+   - Web Speech API TTS (Thai support)
+   - Lip sync + expressions + idle animation
+   - WebSocket connection (ws://localhost:8190)
+   ================================================================= */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: transparent;
+  overflow: hidden;
+  font-family: 'Prompt', 'Kanit', 'Noto Sans Thai', sans-serif;
+  width: 1920px;
+  height: 1080px;
+  position: relative;
+}
+
+/* ─── Avatar Container (bottom-right) ───────────────────── */
+#avatar-container {
+  position: absolute;
+  bottom: 40px;
+  right: 40px;
+  width: 400px;
+  height: 600px;
+}
+
+/* ─── SVG Character ──────────────────────────────────────── */
+#character-svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 10px 30px rgba(0,0,0,0.5));
+}
+
+/* ─── Speech Bubble ─────────────────────────────────────── */
+#speech-bubble {
+  position: absolute;
+  top: -10px;
+  left: -300px;
+  right: 20px;
+  max-width: 550px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 3px solid #ff004f;
+  border-radius: 24px;
+  padding: 20px 24px;
+  font-size: 28px;
+  color: #fff;
+  line-height: 1.5;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  pointer-events: none;
+}
+
+#speech-bubble.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+#speech-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -18px;
+  right: 60px;
+  width: 0;
+  height: 0;
+  border-left: 18px solid transparent;
+  border-right: 18px solid transparent;
+  border-top: 20px solid #ff004f;
+}
+
+#speech-bubble .username {
+  color: #00f2ea;
+  font-size: 18px;
+  margin-bottom: 6px;
+  display: block;
+}
+
+#speech-bubble .text {
+  font-size: 28px;
+  font-weight: 600;
+}
+
+/* ─── Status (connecting/thinking/idle) ─────────────────── */
+#status-indicator {
+  position: absolute;
+  bottom: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 16px;
+  color: rgba(255,255,255,0.6);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.status-dot.connecting { background: #ffa500; animation: pulse 1s infinite; }
+.status-dot.listening { background: #00f2ea; }
+.status-dot.thinking  { background: #ff004f; animation: pulse 0.5s infinite; }
+.status-dot.speaking  { background: #00ff88; animation: pulse 0.3s infinite; }
+.status-dot.idle      { background: #666; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* ─── Emotion Indicator ────────────────────────────────── */
+#emotion-icon {
+  position: absolute;
+  top: 100px;
+  right: -20px;
+  font-size: 48px;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
+}
+
+#emotion-icon.show { opacity: 1; }
+
+/* ─── Just Chat Mode (no stats) ───────────────────────── */
+#viewer-comment {
+  position: absolute;
+  bottom: 640px;
+  right: 60px;
+  font-size: 22px;
+  color: rgba(255,255,255,0.7);
+  max-width: 350px;
+  text-align: right;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+#viewer-comment.show { opacity: 1; }
+
+#viewer-comment .viewer-name {
+  color: #00f2ea;
+  font-weight: 600;
+}
+</style>
+</head>
+<body>
+
+<!-- ─── Avatar Container ────────────────────────────────── -->
+<div id="avatar-container">
+  <svg id="character-svg" viewBox="0 0 400 600" xmlns="http://www.w3.org/2000/svg">
+    <!-- Shadows -->
+    <ellipse cx="200" cy="570" rx="100" ry="15" fill="rgba(0,0,0,0.2)" id="shadow"/>
+
+    <!-- Body (Thai-style shirt) -->
+    <g id="body-group">
+      <!-- Neck -->
+      <rect x="175" y="260" width="50" height="40" rx="10" fill="#F5D6C5"/>
+      <!-- Torso -->
+      <path d="M150 280 L155 440 L245 440 L250 280 Z" fill="#FF6B8A" id="torso"/>
+      <!-- Collar -->
+      <path d="M150 280 L175 300 L200 280 L225 300 L250 280" fill="none" stroke="#FF4D6D" stroke-width="3"/>
+      <!-- Gold buttons -->
+      <circle cx="200" cy="320" r="4" fill="#FFD700"/>
+      <circle cx="200" cy="350" r="4" fill="#FFD700"/>
+      <circle cx="200" cy="380" r="4" fill="#FFD700"/>
+      <!-- Left arm -->
+      <g id="left-arm">
+        <path d="M150 290 Q115 340 120 400" stroke="#F5D6C5" stroke-width="22" fill="none" stroke-linecap="round"/>
+        <path d="M155 290 Q125 340 130 400" stroke="#FF6B8A" stroke-width="16" fill="none" stroke-linecap="round" id="left-sleeve"/>
+      </g>
+      <!-- Right arm -->
+      <g id="right-arm">
+        <path d="M250 290 Q285 340 280 400" stroke="#F5D6C5" stroke-width="22" fill="none" stroke-linecap="round"/>
+        <path d="M245 290 Q275 340 270 400" stroke="#FF6B8A" stroke-width="16" fill="none" stroke-linecap="round" id="right-sleeve"/>
+      </g>
+    </g>
+
+    <!-- Head -->
+    <g id="head-group">
+      <!-- Face -->
+      <ellipse cx="200" cy="180" rx="75" ry="90" fill="#F5D6C5"/>
+
+      <!-- Hair (Thai-style bob cut) -->
+      <path d="M125 160 Q125 70 200 60 Q275 70 275 160" fill="#2C1810" id="hair-back"/>
+      <!-- Hair bangs -->
+      <path d="M130 140 Q140 100 200 90 Q260 100 270 140 Q250 110 200 105 Q150 110 130 140 Z" fill="#3D2317"/>
+      <!-- Side hair -->
+      <path d="M125 160 Q118 200 130 250" stroke="#2C1810" stroke-width="12" fill="none" stroke-linecap="round"/>
+      <path d="M275 160 Q282 200 270 250" stroke="#2C1810" stroke-width="12" fill="none" stroke-linecap="round"/>
+
+      <!-- Eyes -->
+      <g id="eyes-group">
+        <!-- Left eye -->
+        <ellipse cx="170" cy="180" rx="18" ry="20" fill="#fff" id="left-eye-white"/>
+        <ellipse cx="172" cy="182" rx="12" ry="13" fill="#4A2800" id="left-eye-iris"/>
+        <ellipse cx="175" cy="179" rx="5" ry="5" fill="#fff" id="left-eye-shine"/>
+        <ellipse cx="170" cy="180" rx="18" ry="4" fill="#F5D6C5" id="left-eye-lid" opacity="0"/>
+        <!-- Right eye -->
+        <ellipse cx="230" cy="180" rx="18" ry="20" fill="#fff" id="right-eye-white"/>
+        <ellipse cx="232" cy="182" rx="12" ry="13" fill="#4A2800" id="right-eye-iris"/>
+        <ellipse cx="235" cy="179" rx="5" ry="5" fill="#fff" id="right-eye-shine"/>
+        <ellipse cx="230" cy="180" rx="18" ry="4" fill="#F5D6C5" id="right-eye-lid" opacity="0"/>
+      </g>
+
+      <!-- Eyebrows -->
+      <path d="M150 155 Q170 148 190 155" stroke="#2C1810" stroke-width="3" fill="none" id="left-brow"/>
+      <path d="M210 155 Q230 148 250 155" stroke="#2C1810" stroke-width="3" fill="none" id="right-brow"/>
+
+      <!-- Nose -->
+      <path d="M197 195 Q200 205 203 195" stroke="#E8B89D" stroke-width="2" fill="none"/>
+
+      <!-- Mouth (for speaking animation) -->
+      <g id="mouth-group">
+        <path d="M175 215 Q200 225 225 215" stroke="#D4738A" stroke-width="3" fill="#E8839A" id="mouth-closed"/>
+        <ellipse cx="200" cy="218" rx="25" ry="0" fill="#D4738A" id="mouth-open" opacity="0"/>
+      </g>
+
+      <!-- Blush -->
+      <ellipse cx="155" cy="200" rx="15" ry="8" fill="rgba(255,150,150,0.3)"/>
+      <ellipse cx="245" cy="200" rx="15" ry="8" fill="rgba(255,150,150,0.3)"/>
+    </g>
+
+    <!-- Legs -->
+    <g id="legs">
+      <rect x="170" y="435" width="24" height="90" rx="8" fill="#F5D6C5"/>
+      <rect x="206" y="435" width="24" height="90" rx="8" fill="#F5D6C5"/>
+      <!-- Shoes -->
+      <ellipse cx="182" cy="530" rx="22" ry="10" fill="#FF004F"/>
+      <ellipse cx="218" cy="530" rx="22" ry="10" fill="#FF004F"/>
+    </g>
+
+    <!-- Headband (Thai style) -->
+    <path d="M155 140 Q200 125 245 140" stroke="#FFD700" stroke-width="5" fill="none"/>
+    <circle cx="200" cy="132" r="8" fill="#FF004F"/>
+    <circle cx="200" cy="132" r="4" fill="#FFD700"/>
+  </svg>
+
+  <!-- Emotion icon -->
+  <div id="emotion-icon">😊</div>
+
+  <!-- Speech bubble -->
+  <div id="speech-bubble">
+    <span class="username" id="reply-to">💬 @peesaderd</span>
+    <span class="text" id="reply-text">สวัสดีครับ ยินดีต้อนรับสู่ไลฟ์!</span>
+  </div>
+
+  <!-- Viewer comment -->
+  <div id="viewer-comment">
+    <span class="viewer-name" id="comment-user">@muanie</span>
+    <br>
+    <span id="comment-text">ค่าแรงขั้นต่ำเท่าไหร่</span>
+  </div>
+
+  <!-- Status -->
+  <div id="status-indicator">
+    <span class="status-dot idle" id="status-dot"></span>
+    <span id="status-text">พร้อมแล้ว</span>
+  </div>
+</div>
+
+<script>
+// =================================================================
+// AI Avatar — Main Controller
+// Uses: WebSocket for events, Web Speech API for TTS
+// =================================================================
+
+const WS_URL = 'ws://localhost:8190';
+const RAG_API = 'http://localhost:8188';
+
+// ─── DOM refs ────────────────────────────────────────────
+const dom = {
+  // SVG elements
+  mouthClosed: document.getElementById('mouth-closed'),
+  mouthOpen: document.getElementById('mouth-open'),
+  leftEyeLid: document.getElementById('left-eye-lid'),
+  rightEyeLid: document.getElementById('right-eye-lid'),
+  leftEyeIris: document.getElementById('left-eye-iris'),
+  rightEyeIris: document.getElementById('right-eye-iris'),
+  leftBrow: document.getElementById('left-brow'),
+  rightBrow: document.getElementById('right-brow'),
+  leftSleeve: document.getElementById('left-sleeve'),
+  rightSleeve: document.getElementById('right-sleeve'),
+  shadow: document.getElementById('shadow'),
+  torso: document.getElementById('torso'),
+
+  // UI
+  speechBubble: document.getElementById('speech-bubble'),
+  replyText: document.getElementById('reply-text'),
+  replyTo: document.getElementById('reply-to'),
+  commentUser: document.getElementById('comment-user'),
+  commentText: document.getElementById('comment-text'),
+  viewerComment: document.getElementById('viewer-comment'),
+  statusText: document.getElementById('status-text'),
+  statusDot: document.getElementById('status-dot'),
+  emotionIcon: document.getElementById('emotion-icon'),
+};
+
+// ─── Avatar State ─────────────────────────────────────────
+const state = {
+  mode: 'idle',       // idle | thinking | speaking | listening
+  emotion: 'neutral', // neutral | happy | surprised | sad | thinking
+  lastExpression: null,
+  blinkTimer: null,
+  idleAnimFrame: null,
+  breathTick: 0,
+  speakInterval: null,
+  isSpeaking: false,
+};
+
+// ─── Emotion config ───────────────────────────────────────
+const EMOTIONS = {
+  neutral:  { icon: '😊', brows: 'M150 155 Q170 148 190 155 M210 155 Q230 148 250 155', color: '#FF6B8A' },
+  happy:    { icon: '😄', brows: 'M150 150 Q170 143 190 150 M210 150 Q230 143 250 150', color: '#FFD700' },
+  surprised:{ icon: '😮', brows: 'M150 152 Q170 142 190 152 M210 152 Q230 142 250 152', color: '#00f2ea' },
+  thinking: { icon: '🤔', brows: 'M150 155 Q170 148 190 155 M210 150 Q230 158 250 155', color: '#FF004F' },
+  sad:      { icon: '😢', brows: 'M150 160 Q170 155 190 160 M210 160 Q230 155 250 160', color: '#888' },
+};
+
+// ─── Speech Synthesis ─────────────────────────────────────
+let synth = window.speechSynthesis;
+let currentUtterance = null;
+let currentText = '';
+let speechCharIndex = 0;
+
+function getThaiVoice() {
+  const voices = synth.getVoices();
+  // Prefer Thai voice
+  const thaiVoice = voices.find(v => v.lang.startsWith('th'));
+  if (thaiVoice) return thaiVoice;
+  // Fallback to any voice that sounds decent
+  return voices.find(v => v.lang.startsWith('en')) || voices[0];
+}
+
+function speakText(text, callback) {
+  if (!synth || currentText === text) return;
+
+  // Cancel any current speech
+  if (synth.speaking) {
+    synth.cancel();
+  }
+
+  currentText = text;
+  state.isSpeaking = true;
+  setMode('speaking');
+  setEmotion('happy');
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.voice = getThaiVoice();
+  utterance.lang = 'th-TH';
+  utterance.rate = 1.0;
+  utterance.pitch = 1.1;
+  utterance.volume = 1.0;
+
+  // Character-by-character position tracking for lip sync
+  utterance.onboundary = (event) => {
+    if (event.name === 'word' || event.name === 'sentence') {
+      speechCharIndex = event.charIndex;
+    }
+  };
+
+  utterance.onstart = () => {
+    setMode('speaking');
+    startLipSync();
+  };
+
+  utterance.onend = () => {
+    stopLipSync();
+    state.isSpeaking = false;
+    currentText = '';
+    setMode('idle');
+    if (callback) callback();
+  };
+
+  utterance.onerror = () => {
+    stopLipSync();
+    state.isSpeaking = false;
+    currentText = '';
+    setMode('idle');
+  };
+
+  currentUtterance = utterance;
+  synth.speak(utterance);
+}
+
+function stopSpeaking() {
+  if (synth && synth.speaking) {
+    synth.cancel();
+  }
+  stopLipSync();
+  state.isSpeaking = false;
+  currentText = '';
+  setMode('idle');
+}
+
+// ─── Lip Sync ─────────────────────────────────────────────
+function startLipSync() {
+  stopLipSync(); // clear any existing
+  state.speakInterval = setInterval(() => {
+    if (!state.isSpeaking) return;
+    // Random mouth opening during speech
+    const openAmount = 0.3 + Math.random() * 0.7;
+    const mouthHeight = 6 + openAmount * 14;
+    dom.mouthClosed.setAttribute('opacity', '0');
+    dom.mouthOpen.setAttribute('opacity', '1');
+    dom.mouthOpen.setAttribute('ry', String(mouthHeight));
+  }, 80);
+}
+
+function stopLipSync() {
+  if (state.speakInterval) {
+    clearInterval(state.speakInterval);
+    state.speakInterval = null;
+  }
+  dom.mouthClosed.setAttribute('opacity', '1');
+  dom.mouthOpen.setAttribute('opacity', '0');
+}
+
+// ─── Blink ────────────────────────────────────────────────
+function startBlink() {
+  state.blinkTimer = setInterval(() => {
+    if (state.isSpeaking) {
+      // Blink less during speech
+      if (Math.random() > 0.3) return;
+    }
+    dom.leftEyeLid.setAttribute('opacity', '0.95');
+    dom.rightEyeLid.setAttribute('opacity', '0.95');
+    setTimeout(() => {
+      dom.leftEyeLid.setAttribute('opacity', '0');
+      dom.rightEyeLid.setAttribute('opacity', '0');
+    }, 150);
+  }, 3000 + Math.random() * 2000);
+}
+
+// ─── Idle Breathing ───────────────────────────────────────
+function startIdleAnimation() {
+  function animate() {
+    state.breathTick += 0.03;
+    const breath = Math.sin(state.breathTick) * 3;
+    // Subtle body movement
+    dom.shadow.setAttribute('rx', String(100 + breath * 2));
+    dom.torso.setAttribute('d', `M150 ${280 - breath} L155 ${440 - breath} L245 ${440 - breath} L250 ${280 - breath} Z`);
+    state.idleAnimFrame = requestAnimationFrame(animate);
+  }
+  animate();
+}
+
+// ─── Mode & Status ────────────────────────────────────────
+function setMode(mode) {
+  state.mode = mode;
+  const statusLabels = {
+    idle: 'พร้อมแล้ว 💫',
+    listening: 'กำลังฟัง 👂',
+    thinking: 'กำลังคิด 🤔',
+    speaking: 'กำลังพูด 🎙️',
+  };
+  dom.statusText.textContent = statusLabels[mode] || mode;
+  dom.statusDot.className = `status-dot ${mode}`;
+}
+
+function setEmotion(name) {
+  state.emotion = name;
+  const em = EMOTIONS[name] || EMOTIONS.neutral;
+  dom.emotionIcon.textContent = em.icon;
+  dom.emotionIcon.className = 'show';
+
+  // Update eyebrow paths
+  const [leftBrowPath, rightBrowPath] = em.brows.split(' ');
+  dom.leftBrow.setAttribute('d', leftBrowPath);
+  dom.rightBrow.setAttribute('d', rightBrowPath);
+
+  // Update shirt color
+  dom.torso.setAttribute('fill', em.color);
+
+  // Auto-hide emotion icon after 3s
+  clearTimeout(window._emotionTimeout);
+  window._emotionTimeout = setTimeout(() => {
+    dom.emotionIcon.className = '';
+  }, 3000);
+}
+
+// ─── Speech Bubble ────────────────────────────────────────
+function showSpeech(text, replyToName = '') {
+  dom.replyText.textContent = text;
+  dom.replyTo.textContent = replyToName ? `💬 @${replyToName}` : '';
+  dom.speechBubble.classList.add('show');
+}
+
+function hideSpeech() {
+  dom.speechBubble.classList.remove('show');
+}
+
+// ─── Viewer Comment ───────────────────────────────────────
+function showComment(username, text) {
+  dom.commentUser.textContent = `@${username}`;
+  dom.commentText.textContent = text;
+  dom.viewerComment.classList.add('show');
+
+  // Auto-hide after 8 seconds
+  clearTimeout(window._commentTimeout);
+  window._commentTimeout = setTimeout(() => {
+    dom.viewerComment.classList.remove('show');
+  }, 8000);
+}
+
+// ─── RAG API ──────────────────────────────────────────────
+async function askRAG(query) {
+  setMode('thinking');
+  setEmotion('thinking');
+  showSpeech('🤔 กำลังคิดคำตอบให้ก่อนนะคะ...');
+
+  try {
+    const resp = await fetch(`${RAG_API}/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, language: 'th', top_k: 3 }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await resp.json();
+    const answer = data.answer || 'ขอโทษนะคะ หาคำตอบไม่เจอ';
+
+    showSpeech(answer);
+    speakText(answer, () => {
+      // After speaking, go back to idle
+      setMode('idle');
+      setEmotion('neutral');
+      setTimeout(hideSpeech, 5000);
+    });
+
+    return answer;
+  } catch (err) {
+    console.error('RAG error:', err);
+    const fallback = 'ขอโทษนะคะ ระบบขัดข้องเล็กน้อย';
+    showSpeech(fallback);
+    setMode('idle');
+    return fallback;
+  }
+}
+
+// ─── WebSocket ────────────────────────────────────────────
+let ws = null;
+let reconnectTimer = null;
+let heartbeatTimer = null;
+
+function connectWS() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+  setMode('idle');
+  dom.statusText.textContent = 'กำลังเชื่อมต่อ...';
+  dom.statusDot.className = 'status-dot connecting';
+
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    console.log('✅ Avatar WS connected');
+    setMode('idle');
+    dom.statusText.textContent = 'พร้อมแล้ว 💫';
+    dom.statusDot.className = 'status-dot idle';
+    // Send welcome
+    ws.send(JSON.stringify({ type: 'avatar_ready', version: '1.0' }));
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      handleWSMessage(data);
+    } catch (e) {
+      console.warn('WS parse error:', e);
+    }
+  };
+
+  ws.onclose = () => {
+    console.log('🔌 WS disconnected, reconnecting...');
+    ws = null;
+    reconnectTimer = setTimeout(connectWS, 3000);
+  };
+
+  ws.onerror = (err) => {
+    console.warn('WS error:', err);
+  };
+}
+
+function handleWSMessage(data) {
+  switch (data.type) {
+    case 'comment':
+      // A viewer commented
+      showComment(data.username, data.comment);
+
+      // If not speaking, auto-answer
+      if (!state.isSpeaking && state.mode !== 'thinking') {
+        setMode('thinking');
+        setEmotion('thinking');
+        // Small delay to feel natural
+        setTimeout(() => {
+          askRAG(data.comment);
+        }, 1500 + Math.random() * 1000);
+      }
+      break;
+
+    case 'reply':
+      // AI reply (from server)
+      showSpeech(data.answer, data.username);
+      speakText(data.answer);
+      break;
+
+    case 'gift':
+      // Gift alert - react happily
+      setEmotion('surprised');
+      showSpeech(`ขอบคุณ @${data.username} สำหรับ ${data.gift_name} ค่ะ 🎁`, data.username);
+      setTimeout(() => {
+        if (!state.isSpeaking) {
+          setEmotion('neutral');
+        }
+      }, 4000);
+      break;
+
+    case 'join':
+      // Welcome new viewer
+      setEmotion('happy');
+      showComment(data.username, 'เข้ามาดูสด!');
+      break;
+
+    case 'like':
+      // Acknowledge likes
+      break;
+
+    default:
+      console.log('WS msg:', data);
+  }
+}
+
+// ─── Init ─────────────────────────────────────────────────
+function init() {
+  // Populate voices after loading
+  if (synth) {
+    if (synth.getVoices().length === 0) {
+      synth.onvoiceschanged = () => {
+        console.log('🎙️ Voices loaded:', synth.getVoices().length);
+      };
+    }
+  }
+
+  startBlink();
+  startIdleAnimation();
+  connectWS();
+
+  // Reconnect on visibility change (OBS may pause)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && (!ws || ws.readyState !== WebSocket.OPEN)) {
+      connectWS();
+    }
+  });
+
+  console.log('🎭 AI Avatar ready');
+}
+
+// ─── Start ────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', init);
+if (document.readyState === 'complete') {
+  init();
+} else {
+  window.addEventListener('load', init);
+}
+</script>
+</body>
+</html>
