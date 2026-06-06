@@ -1,0 +1,1547 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Avatar PRO — 2D+3D Live Stream</title>
+<style>
+/* ==============================================================
+   AI Avatar PRO — 2D & 3D Serverless Avatar for OBS Live Stream
+   Features:
+     - 2D Mode: Canvas-illustrated character with audio-reactive lip sync
+     - 3D Mode: Three.js chibi character (no external model needed)
+     - Web Speech API TTS
+     - Emotion system with expressions
+     - WebSocket for live chat events
+     - RAG API integration for AI answers
+   ============================================================== */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: transparent !important;
+  overflow: hidden;
+  font-family: 'Prompt', 'Kanit', 'Noto Sans Thai', sans-serif;
+  width: 1920px;
+  height: 1080px;
+  position: relative;
+}
+
+/* ─── Mode Switch ───────────────────────────────────── */
+#mode-switch {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 100;
+  display: none; /* hidden in production, show via console */
+}
+
+#mode-switch button {
+  background: rgba(0,0,0,0.6);
+  color: white;
+  border: 1px solid rgba(255,255,255,0.3);
+  padding: 6px 14px;
+  border-radius: 20px;
+  cursor: pointer;
+  font-size: 14px;
+  margin: 0 4px;
+  backdrop-filter: blur(4px);
+}
+
+#mode-switch button.active {
+  background: #ff004f;
+  border-color: #ff004f;
+}
+
+/* ─── Canvas (2D) ───────────────────────────────────── */
+#canvas-2d {
+  position: absolute;
+  bottom: 30px;
+  right: 30px;
+  width: 450px;
+  height: 650px;
+  image-rendering: auto;
+}
+
+/* ─── Three.js (3D) ─────────────────────────────────── */
+#canvas-3d {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  width: 480px;
+  height: 660px;
+  display: none;
+}
+
+/* ─── Shared UI ─────────────────────────────────────── */
+/* Speech bubble */
+#speech-bubble {
+  position: absolute;
+  bottom: 660px;
+  right: 50px;
+  max-width: 520px;
+  background: linear-gradient(135deg, rgba(20,20,30,0.92), rgba(40,10,20,0.92));
+  border: 2px solid rgba(255,0,79,0.6);
+  border-radius: 20px 20px 4px 20px;
+  padding: 18px 22px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  opacity: 0;
+  transform: translateY(30px) scale(0.95);
+  transition: opacity 0.5s cubic-bezier(0.16,1,0.3,1), transform 0.5s cubic-bezier(0.16,1,0.3,1);
+}
+
+#speech-bubble.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+#speech-bubble .reply-username {
+  font-size: 16px;
+  color: #00f2ea;
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+#speech-bubble .reply-text {
+  font-size: 26px;
+  color: #fff;
+  line-height: 1.5;
+  font-weight: 500;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.3);
+}
+
+/* Thinking indicator */
+#thinking-indicator {
+  position: absolute;
+  bottom: 660px;
+  right: 50px;
+  background: rgba(0,0,0,0.8);
+  border-radius: 20px;
+  padding: 14px 22px;
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 0.3s;
+  border: 2px solid #ff004f;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#thinking-indicator.show { opacity: 1; }
+
+.thinking-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.thinking-dots span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff004f;
+  animation: dotBounce 1.4s infinite ease-in-out;
+}
+
+.thinking-dots span:nth-child(1) { animation-delay: 0s; }
+.thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+.thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes dotBounce {
+  0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+  40% { transform: scale(1); opacity: 1; }
+}
+
+/* Viewer comment */
+#viewer-comment {
+  position: absolute;
+  bottom: 680px;
+  left: 60px;
+  background: rgba(0,0,0,0.7);
+  padding: 12px 20px;
+  border-radius: 16px;
+  border-left: 4px solid #00f2ea;
+  max-width: 360px;
+  opacity: 0;
+  transform: translateX(-30px);
+  transition: opacity 0.4s, transform 0.4s cubic-bezier(0.16,1,0.3,1);
+  backdrop-filter: blur(6px);
+}
+
+#viewer-comment.show { opacity: 1; transform: translateX(0); }
+
+#viewer-comment .v-name {
+  font-size: 16px;
+  color: #00f2ea;
+  font-weight: 600;
+}
+
+#viewer-comment .v-text {
+  font-size: 20px;
+  color: #eee;
+  display: block;
+  margin-top: 2px;
+}
+
+/* Emotion popup */
+#emotion-popup {
+  position: absolute;
+  bottom: 480px;
+  right: -10px;
+  font-size: 56px;
+  opacity: 0;
+  transform: scale(0.5) rotate(-20deg);
+  transition: all 0.4s cubic-bezier(0.34,1.56,0.64,1);
+  filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4));
+  pointer-events: none;
+}
+
+#emotion-popup.show {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+/* Gift alert */
+#gift-alert {
+  position: absolute;
+  bottom: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  opacity: 0;
+  transition: all 0.5s cubic-bezier(0.16,1,0.3,1);
+  pointer-events: none;
+}
+
+#gift-alert.show {
+  opacity: 1;
+  animation: giftFloat 3s ease-out forwards;
+}
+
+@keyframes giftFloat {
+  0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
+  15% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+  30% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -60%) scale(1); opacity: 0; }
+}
+
+#gift-alert .gift-icon { font-size: 72px; }
+#gift-alert .gift-name { font-size: 32px; color: #FFD700; font-weight: 700; text-shadow: 0 2px 12px rgba(255,215,0,0.5); }
+#gift-alert .gift-user { font-size: 22px; color: #fff; }
+
+/* Status bar */
+#status-bar {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  color: rgba(255,255,255,0.4);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+#status-dot.listening { background: #00f2ea; }
+#status-dot.thinking { background: #ff004f; animation: pulse 0.5s infinite; }
+#status-dot.speaking { background: #00ff88; animation: pulse 0.3s infinite; }
+#status-dot.idle { background: #666; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Loading overlay */
+#loading-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+  transition: opacity 0.8s;
+}
+
+#loading-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-text {
+  color: white;
+  font-size: 28px;
+  animation: pulse 1.5s infinite;
+}
+
+/* 2D-only particles */
+#particle-canvas {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="loading-overlay">
+  <div class="loading-text">🎭 กำลังเริ่มระบบ...</div>
+</div>
+
+<!-- Mode switch (hidden, use F12 console) -->
+<div id="mode-switch">
+  <button class="active" onclick="switchMode('2d')">2D</button>
+  <button onclick="switchMode('3d')">3D</button>
+</div>
+
+<!-- Canvas 2D Mode -->
+<canvas id="canvas-2d" width="450" height="650"></canvas>
+
+<!-- Canvas 3D Mode -->
+<canvas id="canvas-3d"></canvas>
+
+<!-- Particle effects (2D) -->
+<canvas id="particle-canvas"></canvas>
+
+<!-- Speech bubble -->
+<div id="speech-bubble">
+  <span class="reply-username" id="reply-username"></span>
+  <span class="reply-text" id="reply-text">สวัสดีครับ ยินดีต้อนรับ</span>
+</div>
+
+<!-- Thinking indicator -->
+<div id="thinking-indicator">
+  <span style="color:white;font-size:18px;">🤔 กำลังคิด</span>
+  <div class="thinking-dots">
+    <span></span><span></span><span></span>
+  </div>
+</div>
+
+<!-- Viewer comment -->
+<div id="viewer-comment">
+  <span class="v-name" id="v-name">@user</span>
+  <span class="v-text" id="v-text">comment</span>
+</div>
+
+<!-- Emotion popup -->
+<div id="emotion-popup">😊</div>
+
+<!-- Gift alert -->
+<div id="gift-alert">
+  <div class="gift-icon">🎁</div>
+  <div class="gift-name">GIFT NAME</div>
+  <div class="gift-user">@user</div>
+</div>
+
+<!-- Status -->
+<div id="status-bar">
+  <span id="status-dot" class="status-dot idle"></span>
+  <span id="status-text">พร้อมแล้ว 💫</span>
+</div>
+
+<script>
+// ================================================================
+// AI Avatar PRO — Controller
+// ================================================================
+
+// ─── Config ─────────────────────────────────────────
+const CONFIG = {
+  wsUrl: 'ws://localhost:8190',
+  ragUrl: 'http://localhost:8188',
+  mode: '2d',                // '2d' | '3d'
+  language: 'th-TH',
+  ttsRate: 0.95,
+  ttsPitch: 1.05,
+  animSpeed: 1.0,
+};
+
+// ─── DOM ─────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const speechBubble = $('speech-bubble');
+const replyText = $('reply-text');
+const replyUsername = $('reply-username');
+const thinkingIndicator = $('thinking-indicator');
+const viewerComment = $('viewer-comment');
+const emotionPopup = $('emotion-popup');
+const giftAlert = $('gift-alert');
+const statusDot = $('status-dot');
+const statusText = $('status-text');
+const loadingOverlay = $('loading-overlay');
+const canvas2d = $('canvas-2d');
+const canvas3d = $('canvas-3d');
+const particleCanvas = $('particle-canvas');
+
+// ─── State ──────────────────────────────────────────
+const state = {
+  mode: 'idle',     // idle | thinking | speaking | listening
+  emotion: 'neutral',
+  isSpeaking: false,
+  blinkTimer: null,
+  speechTimer: null,
+  thinkTimer: null,
+};
+
+// ─── Emotion System ──────────────────────────────────
+const EMOTIONS = {
+  neutral:  { emoji: '😊', color: '#FF6B8A' },
+  happy:    { emoji: '😄', color: '#FFD700' },
+  surprised:{ emoji: '😮', color: '#00f2ea' },
+  thinking: { emoji: '🤔', color: '#FF004F' },
+  sad:      { emoji: '🥺', color: '#8899BB' },
+};
+
+function setEmotion(name) {
+  state.emotion = name;
+  const em = EMOTIONS[name] || EMOTIONS.neutral;
+  emotionPopup.textContent = em.emoji;
+  emotionPopup.className = 'show';
+  clearTimeout(state._emoteTimer);
+  state._emoteTimer = setTimeout(() => emotionPopup.className = '', 3000);
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  const labels = { idle: 'พร้อมแล้ว 💫', listening: 'กำลังฟัง 👂',
+    thinking: 'กำลังคิด 🤔', speaking: 'กำลังพูด 🎙️' };
+  statusText.textContent = labels[mode] || mode;
+  statusDot.className = `status-dot ${mode}`;
+}
+
+// ─── TTS (Web Speech API) ───────────────────────────
+let synth = window.speechSynthesis;
+let currentUtterance = null;
+
+function getThaiVoice() {
+  const voices = synth.getVoices();
+  return voices.find(v => v.lang.startsWith('th')) ||
+         voices.find(v => v.lang.startsWith('en')) ||
+         voices[0];
+}
+
+function speakText(text, callback) {
+  if (!synth) return;
+  if (synth.speaking) synth.cancel();
+
+  state.isSpeaking = true;
+  setMode('speaking');
+  setEmotion('happy');
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.voice = getThaiVoice();
+  utterance.lang = CONFIG.language;
+  utterance.rate = CONFIG.ttsRate;
+  utterance.pitch = CONFIG.ttsPitch;
+
+  utterance.onstart = () => {
+    if (state.mode !== 'speaking') setMode('speaking');
+  };
+
+  utterance.onend = () => {
+    state.isSpeaking = false;
+    setMode('idle');
+    setEmotion('neutral');
+    if (callback) callback();
+  };
+
+  utterance.onerror = () => {
+    state.isSpeaking = false;
+    setMode('idle');
+  };
+
+  currentUtterance = utterance;
+  synth.speak(utterance);
+}
+
+function stopSpeaking() {
+  if (synth && synth.speaking) synth.cancel();
+  state.isSpeaking = false;
+  setMode('idle');
+}
+
+// ─── Speech Bubble ──────────────────────────────────
+function showSpeech(text, username = '') {
+  replyText.textContent = text;
+  replyUsername.textContent = username ? `💬 @${username}` : '';
+  speechBubble.className = 'show';
+  thinkingIndicator.className = '';
+}
+
+function hideSpeech() {
+  speechBubble.className = '';
+}
+
+function showThinking() {
+  thinkingIndicator.className = 'show';
+  speechBubble.className = '';
+  setMode('thinking');
+  setEmotion('thinking');
+}
+
+// ─── Viewer Comment ─────────────────────────────────
+let commentTimeout = null;
+
+function showComment(username, text) {
+  $('v-name').textContent = `@${username}`;
+  $('v-text').textContent = text;
+  viewerComment.className = 'show';
+  clearTimeout(commentTimeout);
+  commentTimeout = setTimeout(() => viewerComment.className = '', 8000);
+}
+
+// ─── Gift Alert ─────────────────────────────────────
+let giftTimeout = null;
+
+function showGift(username, giftName, diamonds) {
+  giftAlert.querySelector('.gift-icon').textContent = ['🎁','💎','👑','🌟','💫'][Math.floor(Math.random()*5)];
+  giftAlert.querySelector('.gift-name').textContent = giftName;
+  giftAlert.querySelector('.gift-user').textContent = `@${username} • ${diamonds}💎`;
+  giftAlert.className = 'show';
+  clearTimeout(giftTimeout);
+  giftTimeout = setTimeout(() => giftAlert.className = '', 4000);
+  setEmotion('surprised');
+}
+
+// ─── RAG API ────────────────────────────────────────
+async function askRAG(query) {
+  showThinking();
+  try {
+    const resp = await fetch(`${CONFIG.ragUrl}/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, language: 'th', top_k: 3 }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await resp.json();
+    const answer = data.answer || 'ขออภัย หาคำตอบไม่เจอ';
+    showSpeech(answer);
+    speakText(answer, () => {
+      setMode('idle');
+      setEmotion('neutral');
+      setTimeout(hideSpeech, 5000);
+    });
+    return answer;
+  } catch (err) {
+    console.error('RAG error:', err);
+    const fallback = 'ระบบขัดข้องเล็กน้อย';
+    showSpeech(fallback);
+    setMode('idle');
+    return fallback;
+  }
+}
+
+// ─── WebSocket ──────────────────────────────────────
+let ws = null;
+let wsReconnect = null;
+
+function connectWS() {
+  if (ws?.readyState === WebSocket.OPEN) return;
+  statusText.textContent = 'กำลังเชื่อมต่อ...';
+  statusDot.className = 'status-dot idle';
+
+  ws = new WebSocket(CONFIG.wsUrl);
+  ws.onopen = () => {
+    console.log('✅ WS connected');
+    setMode('idle');
+    ws.send(JSON.stringify({ type: 'avatar_ready', version: '2.0', mode: CONFIG.mode }));
+  };
+  ws.onmessage = (e) => {
+    try { handleWSMessage(JSON.parse(e.data)); }
+    catch(err) { console.warn('WS parse:', err); }
+  };
+  ws.onclose = () => {
+    ws = null;
+    if (document.hidden) return;
+    wsReconnect = setTimeout(connectWS, 3000);
+  };
+}
+
+function handleWSMessage(data) {
+  switch (data.type) {
+    case 'comment':
+      showComment(data.username, data.comment);
+      if (!state.isSpeaking && state.mode !== 'thinking') {
+        const delay = 1500 + Math.random() * 1500;
+        setTimeout(() => askRAG(data.comment), delay);
+      }
+      break;
+    case 'reply':
+      showSpeech(data.answer, data.username);
+      speakText(data.answer);
+      break;
+    case 'gift':
+      showGift(data.username, data.gift_name, data.diamonds);
+      break;
+    case 'join':
+      showComment(data.username, 'เข้ามาดูสด!');
+      setEmotion('happy');
+      break;
+  }
+}
+
+// ================================================================
+// 2D AVATAR RENDERER
+// ================================================================
+class Avatar2D {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.w = canvas.width;
+    this.h = canvas.height;
+    this.time = 0;
+    this.mouthOpen = 0;       // 0..1
+    this.blinkState = 0;      // 0=open, 1=closing, 2=closed, 3=opening
+    this.eyeTarget = 0;
+    this.emotion = 'neutral';
+    this.breathPhase = 0;
+    this.mood = 'neutral';
+
+    // Lip sync audio analyzer
+    this.audioCtx = null;
+    this.analyser = null;
+    this.audioData = null;
+    this.isListening = false;
+    this.lipEnergy = 0;
+
+    this.setupAudioAnalyzer();
+    this.start();
+  }
+
+  async setupAudioAnalyzer() {
+    try {
+      this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      this.analyser = this.audioCtx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.audioData = new Uint8Array(this.analyser.frequencyBinCount);
+
+      // Capture destination (what the browser plays)
+      const dest = this.audioCtx.createMediaStreamDestination();
+      // We can't easily capture Web Speech API output, so fallback to simulated lip sync
+      this.isListening = false;
+    } catch (e) {
+      console.log('Audio analyzer unavailable, using simulated lip sync');
+    }
+  }
+
+  // Audio-reactive lip sync (simulated based on speech state)
+  getLipEnergy() {
+    if (state.isSpeaking) {
+      // Use random for now — in production, connect to actual audio
+      this.lipEnergy = this.lipEnergy * 0.7 + (0.3 + Math.random() * 0.6) * 0.3;
+    } else {
+      this.lipEnergy *= 0.85;
+    }
+    return this.lipEnergy;
+  }
+
+  // ─── Draw Character ────────────────────────────
+  draw(time) {
+    const ctx = this.ctx;
+    const W = this.w, H = this.h;
+    ctx.clearRect(0, 0, W, H);
+
+    this.time = time;
+    this.breathPhase = Math.sin(time * 0.002 + this.mouthOpen * 0.5) * 0.02;
+    const lipE = this.getLipEnergy();
+    this.mouthOpen = lipE;
+
+    // Animation timings
+    const bobbing = Math.sin(time * 0.003) * 2;
+    const sway = Math.sin(time * 0.0015) * 0.02;
+
+    // Character position (center bottom)
+    const cx = W / 2;
+    const cy = H - 50 + bobbing;
+
+    // ── Body ──
+    // Shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 5, 75, 12, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fill();
+    ctx.restore();
+
+    // Legs
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Left leg
+    ctx.beginPath();
+    ctx.moveTo(-20, -170);
+    ctx.quadraticCurveTo(-25, -100, -15, 0);
+    ctx.strokeStyle = '#F0C8A8';
+    ctx.lineWidth = 18;
+    ctx.stroke();
+
+    // Right leg
+    ctx.beginPath();
+    ctx.moveTo(20, -170);
+    ctx.quadraticCurveTo(25, -100, 15, 0);
+    ctx.strokeStyle = '#F0C8A8';
+    ctx.lineWidth = 18;
+    ctx.stroke();
+
+    // Shoes
+    ctx.beginPath();
+    ctx.ellipse(-15, 5, 22, 10, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF004F';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(15, 5, 22, 10, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF004F';
+    ctx.fill();
+
+    // Skirt — Thai-style
+    ctx.beginPath();
+    ctx.moveTo(-40, -130);
+    ctx.quadraticCurveTo(-50, -100, -35, -60);
+    ctx.lineTo(35, -60);
+    ctx.quadraticCurveTo(50, -100, 40, -130);
+    ctx.closePath();
+    const skirtGrad = ctx.createLinearGradient(-40, -130, 40, -130);
+    skirtGrad.addColorStop(0, '#2C1810');
+    skirtGrad.addColorStop(0.5, '#3D2317');
+    skirtGrad.addColorStop(1, '#2C1810');
+    ctx.fillStyle = skirtGrad;
+    ctx.fill();
+    // Skirt gold trim
+    ctx.beginPath();
+    ctx.moveTo(-38, -63);
+    ctx.quadraticCurveTo(0, -55, 38, -63);
+    ctx.strokeStyle = '#FFD700';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Body — Thai blouse
+    ctx.beginPath();
+    ctx.moveTo(-35, -130);
+    ctx.lineTo(-38, -220);
+    ctx.quadraticCurveTo(-30, -235, 0, -240);
+    ctx.quadraticCurveTo(30, -235, 38, -220);
+    ctx.lineTo(35, -130);
+    ctx.closePath();
+    const bodyGrad = ctx.createLinearGradient(-38, -240, 38, -240);
+    const moodColor = EMOTIONS[state.emotion]?.color || '#FF6B8A';
+    bodyGrad.addColorStop(0, moodColor);
+    bodyGrad.addColorStop(0.5, lightenColor(moodColor, 30));
+    bodyGrad.addColorStop(1, moodColor);
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    // Collar
+    ctx.beginPath();
+    ctx.moveTo(-20, -230);
+    ctx.quadraticCurveTo(0, -215, 20, -230);
+    ctx.quadraticCurveTo(0, -205, -20, -230);
+    ctx.fillStyle = '#FFD700';
+    ctx.fill();
+
+    // Arms
+    // Left arm
+    ctx.save();
+    ctx.translate(-38, -210);
+    ctx.rotate(Math.sin(time * 0.001) * 0.1 + sway);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-30, -10, -25, 40);
+    ctx.strokeStyle = '#F0C8A8';
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    // Sleeve
+    ctx.beginPath();
+    ctx.moveTo(-2, 5);
+    ctx.lineTo(-18, 5);
+    ctx.strokeStyle = moodColor;
+    ctx.lineWidth = 18;
+    ctx.stroke();
+    ctx.restore();
+
+    // Right arm
+    ctx.save();
+    ctx.translate(38, -210);
+    ctx.rotate(-Math.sin(time * 0.001) * 0.1 - sway);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(30, -10, 25, 40);
+    ctx.strokeStyle = '#F0C8A8';
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(2, 5);
+    ctx.lineTo(18, 5);
+    ctx.strokeStyle = moodColor;
+    ctx.lineWidth = 18;
+    ctx.stroke();
+    ctx.restore();
+
+    // Neck
+    ctx.beginPath();
+    ctx.arc(0, -245, 14, 0, Math.PI * 2);
+    ctx.fillStyle = '#F0C8A8';
+    ctx.fill();
+
+    // ── Head ──
+    ctx.translate(0, -250);
+
+    // Head shape
+    const headY = Math.sin(time * 0.001) * 1.5;
+    ctx.beginPath();
+    ctx.arc(0, headY, 52, 0, Math.PI * 2);
+    const skinGrad = ctx.createRadialGradient(-10, -20 + headY, 5, 0, headY, 52);
+    skinGrad.addColorStop(0, '#FFE8D0');
+    skinGrad.addColorStop(0.7, '#F5D6C5');
+    skinGrad.addColorStop(1, '#E8C4B0');
+    ctx.fillStyle = skinGrad;
+    ctx.fill();
+
+    // Hair (back)
+    ctx.beginPath();
+    ctx.arc(0, -5 + headY, 54, Math.PI, 0);
+    ctx.fillStyle = '#1A0F0A';
+    ctx.fill();
+
+    // Hair (main — long straight, anime style)
+    ctx.beginPath();
+    ctx.moveTo(-52, headY);
+    ctx.quadraticCurveTo(-62, 20, -55, 65);
+    ctx.quadraticCurveTo(-50, 75, -40, 70);
+    ctx.quadraticCurveTo(-35, 50, -35, 20);
+    ctx.quadraticCurveTo(-30, 10, -20, 10);
+    ctx.lineTo(-20, headY - 15);
+    ctx.quadraticCurveTo(-50, -10, -52, headY);
+    ctx.closePath();
+    const hairGrad = ctx.createLinearGradient(-55, headY, -20, 70);
+    hairGrad.addColorStop(0, '#2C1810');
+    hairGrad.addColorStop(1, '#1A0F0A');
+    ctx.fillStyle = hairGrad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(52, headY);
+    ctx.quadraticCurveTo(62, 20, 55, 65);
+    ctx.quadraticCurveTo(50, 75, 40, 70);
+    ctx.quadraticCurveTo(35, 50, 35, 20);
+    ctx.quadraticCurveTo(30, 10, 20, 10);
+    ctx.lineTo(20, headY - 15);
+    ctx.quadraticCurveTo(50, -10, 52, headY);
+    ctx.closePath();
+    ctx.fillStyle = hairGrad;
+    ctx.fill();
+
+    // Hair bangs
+    ctx.beginPath();
+    ctx.moveTo(-48, headY);
+    ctx.quadraticCurveTo(-40, -20, 0, -28);
+    ctx.quadraticCurveTo(40, -20, 48, headY);
+    ctx.quadraticCurveTo(30, -40, 0, -45);
+    ctx.quadraticCurveTo(-30, -40, -48, headY);
+    ctx.closePath();
+    ctx.fillStyle = '#2C1810';
+    ctx.fill();
+
+    // Side strands
+    ctx.beginPath();
+    ctx.moveTo(-48, headY);
+    ctx.quadraticCurveTo(-55, 15, -50, 45);
+    ctx.strokeStyle = '#2C1810';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(48, headY);
+    ctx.quadraticCurveTo(55, 15, 50, 45);
+    ctx.stroke();
+
+    // Hair shine
+    ctx.beginPath();
+    ctx.ellipse(-15, -32, 20, 8, -0.3, 0, Math.PI);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fill();
+
+    // Headband (Thai style)
+    ctx.beginPath();
+    ctx.moveTo(-47, headY - 8);
+    ctx.quadraticCurveTo(0, -18, 47, headY - 8);
+    ctx.strokeStyle = '#FFD700';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Flower on headband
+    ctx.beginPath();
+    ctx.arc(0, -15, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF004F';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -15, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFD700';
+    ctx.fill();
+
+    // ── Eyes ──
+    // Eye blink
+    let eyeOpen = 1;
+    if (this.blinkState > 0) {
+      if (this.blinkState < 0.5) eyeOpen = 1 - this.blinkState * 2;
+      else eyeOpen = (this.blinkState - 0.5) * 2;
+    }
+    if (state.isSpeaking) {
+      // Less blinking during speech
+      if (Math.random() < 0.005) this.startBlink();
+    } else {
+      if (Math.random() < 0.003) this.startBlink();
+    }
+
+    // Eye expressions
+    let eyeBrowShift = 0;
+    let eyeShape = 1;
+    if (state.emotion === 'happy') { eyeBrowShift = -4; eyeShape = 0.8; }
+    else if (state.emotion === 'surprised') { eyeBrowShift = -8; eyeShape = 1.3; }
+    else if (state.emotion === 'sad') { eyeBrowShift = 3; eyeShape = 0.9; }
+    else if (state.emotion === 'thinking') { eyeBrowShift = 2; eyeShape = 0.9; }
+
+    // Left eye
+    ctx.save();
+    ctx.translate(-16, headY);
+    ctx.scale(1, eyeOpen);
+    const eyeGrad = ctx.createRadialGradient(0, 2, 0, 0, 2, 12);
+    eyeGrad.addColorStop(0, '#fff');
+    eyeGrad.addColorStop(1, '#f0f0f0');
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 13, 14 * eyeShape, 0, 0, Math.PI * 2);
+    ctx.fillStyle = eyeGrad;
+    ctx.fill();
+    // Iris
+    ctx.beginPath();
+    ctx.arc(2, 2, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#4A2800';
+    ctx.fill();
+    // Pupil
+    ctx.beginPath();
+    ctx.arc(2, 1, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#1A0F0A';
+    ctx.fill();
+    // Shine
+    ctx.beginPath();
+    ctx.arc(6, -3, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 5, 2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fill();
+    ctx.restore();
+
+    // Right eye
+    ctx.save();
+    ctx.translate(16, headY);
+    ctx.scale(1, eyeOpen);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 13, 14 * eyeShape, 0, 0, Math.PI * 2);
+    ctx.fillStyle = eyeGrad;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(2, 2, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#4A2800';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(2, 1, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#1A0F0A';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(6, -3, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 5, 2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fill();
+    ctx.restore();
+
+    // Eyebrows
+    ctx.beginPath();
+    ctx.moveTo(-28, -12 + headY + eyeBrowShift);
+    ctx.quadraticCurveTo(-16, -20 + headY + eyeBrowShift, -6, -12 + headY + eyeBrowShift);
+    ctx.strokeStyle = '#2C1810';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Right eyebrow
+    ctx.beginPath();
+    ctx.moveTo(28, -12 + headY + eyeBrowShift);
+    ctx.quadraticCurveTo(16, -20 + headY + eyeBrowShift, 6, -12 + headY + eyeBrowShift);
+    ctx.stroke();
+
+    // Blush
+    ctx.beginPath();
+    ctx.ellipse(-24, 8 + headY, 10, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,150,150,0.25)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(24, 8 + headY, 10, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,150,150,0.25)';
+    ctx.fill();
+
+    // Nose
+    ctx.beginPath();
+    ctx.arc(0, 10 + headY, 3, 0, Math.PI);
+    ctx.fillStyle = '#E8C4B0';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 10 + headY, 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#D4A88C';
+    ctx.fill();
+
+    // ── Mouth ──
+    const mouthOpen = lipE;
+    if (mouthOpen > 0.05) {
+      // Open mouth (speaking)
+      ctx.beginPath();
+      ctx.ellipse(0, 22 + headY, 10 + mouthOpen * 8, 3 + mouthOpen * 10, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#C0506A';
+      ctx.fill();
+      // Tongue/inside
+      ctx.beginPath();
+      ctx.ellipse(0, 20 + headY + mouthOpen * 6, 8 + mouthOpen * 4, 2 + mouthOpen * 4, 0, 0, Math.PI);
+      ctx.fillStyle = '#E87090';
+      ctx.fill();
+    } else {
+      // Closed mouth (smile)
+      ctx.beginPath();
+      ctx.arc(0, 20 + headY, 10, 0.1, Math.PI - 0.1);
+      ctx.strokeStyle = '#D4738A';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+
+    ctx.restore(); // end character transform
+    ctx.restore(); // end canvas save
+
+    // Schedule next frame
+    requestAnimationFrame(t => this.draw(t));
+  }
+
+  start() {
+    this.startBlink();
+    requestAnimationFrame(t => this.draw(t));
+  }
+
+  startBlink() {
+    this.blinkState = 0.01;
+    const blinkDuration = 150;
+    const startTime = performance.now();
+    const blink = () => {
+      const elapsed = performance.now() - startTime;
+      if (elapsed < blinkDuration) {
+        this.blinkState = (elapsed / blinkDuration);
+        if (this.blinkState > 0.5) this.blinkState = 1 - (elapsed - blinkDuration/2) / (blinkDuration/2);
+        requestAnimationFrame(blink);
+      } else {
+        this.blinkState = 0;
+      }
+    };
+    blink();
+  }
+}
+
+// ─── Helpers ──────────────────────────────────────
+function lightenColor(hex, percent) {
+  const num = parseInt(hex.replace('#', ''), 16);
+  const amt = Math.round(2.55 * percent);
+  const R = Math.min(255, (num >> 16) + amt);
+  const G = Math.min(255, ((num >> 8) & 0x00FF) + amt);
+  const B = Math.min(255, (num & 0x0000FF) + amt);
+  return `rgb(${R},${G},${B})`;
+}
+
+// ================================================================
+// MODE SWITCH
+// ================================================================
+function switchMode(mode) {
+  CONFIG.mode = mode;
+  if (mode === '2d') {
+    canvas2d.style.display = 'block';
+    canvas3d.style.display = 'none';
+    load2D();
+  } else {
+    canvas2d.style.display = 'none';
+    canvas3d.style.display = 'block';
+    load3D();
+  }
+  document.querySelectorAll('#mode-switch button').forEach(b => b.classList.remove('active'));
+  document.querySelector(`#mode-switch button[onclick*="${mode}"]`)?.classList.add('active');
+}
+
+let avatar2D = null;
+
+function load2D() {
+  if (!avatar2D) {
+    avatar2D = new Avatar2D(canvas2d);
+  }
+}
+
+// ─── 3D Mode (placeholder — will load Three.js VRM when model is provided) ──
+function load3D() {
+  console.log('🔄 Loading 3D avatar...');
+  statusText.textContent = '🎲 กำลังโหลด 3D...';
+
+  // Check if Three.js is loaded
+  if (typeof THREE === 'undefined') {
+    // Dynamic script load
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js';
+    script.onload = () => { setTimeout(init3DCharacter, 100); };
+    document.head.appendChild(script);
+    return;
+  }
+  init3DCharacter();
+}
+
+let threeScene, threeCamera, threeRenderer;
+let threeCharacter;
+
+function init3DCharacter() {
+  const canvas = canvas3d;
+  canvas.width = 480;
+  canvas.height = 660;
+
+  const W = canvas.width, H = canvas.height;
+  
+  threeScene = new THREE.Scene();
+  threeCamera = new THREE.PerspectiveCamera(30, W / H, 1, 100);
+  threeCamera.position.set(0, 2, 7);
+  threeCamera.lookAt(0, 1.5, 0);
+
+  threeRenderer = new THREE.WebGLRenderer({ 
+    canvas, alpha: true, antialias: true,
+  });
+  threeRenderer.setSize(W, H);
+  threeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  threeRenderer.shadowMap.enabled = true;
+  threeRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  threeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  threeRenderer.toneMappingExposure = 1.2;
+
+  // Lighting
+  const ambient = new THREE.AmbientLight(0x404060, 0.6);
+  threeScene.add(ambient);
+
+  const mainLight = new THREE.DirectionalLight(0xffeedd, 2);
+  mainLight.position.set(3, 5, 4);
+  mainLight.castShadow = true;
+  threeScene.add(mainLight);
+
+  const fillLight = new THREE.DirectionalLight(0x8888ff, 0.8);
+  fillLight.position.set(-3, 2, 3);
+  threeScene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0x4488ff, 0.5);
+  rimLight.position.set(0, -1, -5);
+  threeScene.add(rimLight);
+
+  // Floor shadow
+  const shadowGeo = new THREE.PlaneGeometry(4, 4);
+  const shadowMat = new THREE.ShadowMaterial({ opacity: 0.15 });
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = -0.01;
+  shadow.receiveShadow = true;
+  threeScene.add(shadow);
+
+  // Build chibi 3D character
+  threeCharacter = buildChibiCharacter();
+  threeScene.add(threeCharacter);
+
+  // Start animation loop
+  animate3D();
+  
+  statusText.textContent = '3D Avatar 🎲';
+  statusDot.className = 'status-dot idle';
+  console.log('✅ 3D avatar ready');
+}
+
+function buildChibiCharacter() {
+  const group = new THREE.Group();
+  const moodColor = EMOTIONS[state.emotion]?.color || '#FF6B8A';
+
+  // Materials
+  const skinMat = new THREE.MeshStandardMaterial({ 
+    color: 0xF5D6C5, roughness: 0.5, metalness: 0.0 
+  });
+  const hairMat = new THREE.MeshStandardMaterial({ 
+    color: 0x2C1810, roughness: 0.8, metalness: 0.0 
+  });
+  const shirtMat = new THREE.MeshStandardMaterial({ 
+    color: new THREE.Color(moodColor), roughness: 0.6, metalness: 0.1 
+  });
+  const skirtMat = new THREE.MeshStandardMaterial({ 
+    color: 0x2C1810, roughness: 0.7, metalness: 0.0 
+  });
+  const shoeMat = new THREE.MeshStandardMaterial({ 
+    color: 0xFF004F, roughness: 0.5, metalness: 0.2 
+  });
+  const goldMat = new THREE.MeshStandardMaterial({ 
+    color: 0xFFD700, roughness: 0.3, metalness: 0.5 
+  });
+  const whiteMat = new THREE.MeshStandardMaterial({ 
+    color: 0xFFFFFF, roughness: 0.2 
+  });
+  const irisMat = new THREE.MeshStandardMaterial({ 
+    color: 0x4A2800, roughness: 0.2 
+  });
+  const pupilMat = new THREE.MeshStandardMaterial({ 
+    color: 0x1A0F0A, roughness: 0.1 
+  });
+
+  // ---- Body (simplified chibi) ----
+  // Torso
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.5, 0.55, 0.9, 12),
+    shirtMat
+  );
+  torso.position.y = 0.95;
+  torso.castShadow = true;
+  group.add(torso);
+
+  // Neck
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.16, 0.15, 8),
+    skinMat
+  );
+  neck.position.y = 1.45;
+  group.add(neck);
+
+  // Skirt (cone)
+  const skirt = new THREE.Mesh(
+    new THREE.ConeGeometry(0.65, 0.4, 16),
+    skirtMat
+  );
+  skirt.position.y = 0.5;
+  skirt.castShadow = true;
+  group.add(skirt);
+
+  // Left leg
+  const legGeo = new THREE.CylinderGeometry(0.1, 0.12, 0.5, 8);
+  const leftLeg = new THREE.Mesh(legGeo, skinMat);
+  leftLeg.position.set(-0.17, 0.25);
+  leftLeg.castShadow = true;
+  group.add(leftLeg);
+
+  // Right leg
+  const rightLeg = new THREE.Mesh(legGeo, skinMat);
+  rightLeg.position.set(0.17, 0.25);
+  rightLeg.castShadow = true;
+  group.add(rightLeg);
+
+  // Left shoe
+  const shoe = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 8, 8),
+    shoeMat
+  );
+  shoe.position.set(-0.17, 0.03);
+  shoe.scale.set(1.3, 0.5, 1);
+  group.add(shoe);
+
+  const rshoe = shoe.clone();
+  rshoe.position.set(0.17, 0.03);
+  group.add(rshoe);
+
+  // ---- Head ----
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 24, 24),
+    skinMat
+  );
+  head.position.y = 1.7;
+  head.scale.set(1, 1.05, 0.9);
+  head.castShadow = true;
+  group.add(head);
+
+  // Hair (dome)
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.57, 24, 24, 0, Math.PI * 2, 0, Math.PI / 2),
+    hairMat
+  );
+  hair.position.y = 1.95;
+  hair.scale.set(1.02, 0.7, 0.95);
+  group.add(hair);
+
+  // Hair sides
+  const sideHairGeo = new THREE.CylinderGeometry(0.04, 0.06, 0.4);
+  const leftSideHair = new THREE.Mesh(sideHairGeo, hairMat);
+  leftSideHair.position.set(-0.55, 1.55);
+  leftSideHair.rotation.z = 0.1;
+  group.add(leftSideHair);
+
+  const rightSideHair = leftSideHair.clone();
+  rightSideHair.position.set(0.55, 1.55);
+  rightSideHair.rotation.z = -0.1;
+  group.add(rightSideHair);
+
+  // Hair bangs
+  const bangsGeo = new THREE.SphereGeometry(0.56, 16, 16, 0, Math.PI, 0, Math.PI * 0.35);
+  const bangs = new THREE.Mesh(bangsGeo, hairMat);
+  bangs.position.y = 2.0;
+  bangs.rotation.x = 0.1;
+  group.add(bangs);
+
+  // Headband
+  const headband = new THREE.Mesh(
+    new THREE.TorusGeometry(0.5, 0.035, 8, 24),
+    goldMat
+  );
+  headband.position.y = 1.9;
+  headband.rotation.x = Math.PI / 2;
+  headband.scale.set(1, 1, 0.5);
+  group.add(headband);
+
+  // Flower
+  const flower = new THREE.Mesh(
+    new THREE.SphereGeometry(0.06, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xFF004F })
+  );
+  flower.position.set(0, 1.93, -0.5);
+  group.add(flower);
+
+  // ---- Eyes ----
+  // Left eye
+  const leftEye = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 16, 16),
+    whiteMat
+  );
+  leftEye.position.set(-0.18, 1.72, -0.52);
+  group.add(leftEye);
+
+  const leftIris = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 16, 16),
+    irisMat
+  );
+  leftIris.position.set(-0.16, 1.72, -0.48);
+  group.add(leftIris);
+
+  const leftPupil = new THREE.Mesh(
+    new THREE.SphereGeometry(0.05, 12, 12),
+    pupilMat
+  );
+  leftPupil.position.set(-0.14, 1.71, -0.44);
+  group.add(leftPupil);
+
+  // Right eye
+  const rightEye = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 16, 16),
+    whiteMat
+  );
+  rightEye.position.set(0.18, 1.72, -0.52);
+  group.add(rightEye);
+
+  const rightIris = leftIris.clone();
+  rightIris.position.set(0.16, 1.72, -0.48);
+  group.add(rightIris);
+
+  const rightPupil = leftPupil.clone();
+  rightPupil.position.set(0.14, 1.71, -0.44);
+  group.add(rightPupil);
+
+  // ---- Mouth (will animate) ----
+  const mouth = new THREE.Mesh(
+    new THREE.SphereGeometry(0.06, 8, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    new THREE.MeshStandardMaterial({ color: 0xD4738A })
+  );
+  mouth.position.set(0, 1.55, -0.52);
+  mouth.name = 'mouth';
+  group.add(mouth);
+
+  // Blush
+  const blushMat = new THREE.MeshStandardMaterial({ 
+    color: 0xFF9999, transparent: true, opacity: 0.25 
+  });
+  const blush = new THREE.Mesh(
+    new THREE.SphereGeometry(0.07, 8, 8),
+    blushMat
+  );
+  blush.position.set(-0.32, 1.6, -0.48);
+  group.add(blush);
+  const rBlush = blush.clone();
+  rBlush.position.set(0.32, 1.6, -0.48);
+  group.add(rBlush);
+
+  // ---- Arms ----
+  const armGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.45, 6);
+  const leftArm = new THREE.Mesh(armGeo, skinMat);
+  leftArm.position.set(-0.62, 0.9);
+  leftArm.rotation.z = 0.3;
+  leftArm.castShadow = true;
+  group.add(leftArm);
+
+  // Sleeve
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(moodColor) });
+  const sleeve = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.08, 0.15, 6),
+    sleeveMat
+  );
+  sleeve.position.set(-0.62, 1.1);
+  group.add(sleeve);
+
+  const rightArm = leftArm.clone();
+  rightArm.position.set(0.62, 0.9);
+  rightArm.rotation.z = -0.3;
+  group.add(rightArm);
+
+  const rSleeve = sleeve.clone();
+  rSleeve.position.set(0.62, 1.1);
+  group.add(rSleeve);
+
+  return group;
+}
+
+// 3D Animation loop
+let threeTime = 0;
+
+function animate3D() {
+  if (!threeRenderer || !threeScene || !threeCamera) return;
+  
+  threeTime += 0.016;
+
+  // Idle animation
+  if (threeCharacter) {
+    // Gentle breathing
+    const breath = Math.sin(threeTime * 0.8) * 0.003;
+    threeCharacter.position.y = breath;
+    
+    // Sway
+    const sway = Math.sin(threeTime * 0.3) * 0.02;
+    threeCharacter.rotation.y = sway;
+
+    // Animate mouth based on speaking
+    const mouthMesh = threeCharacter.getObjectByName('mouth');
+    if (mouthMesh) {
+      const lipE = state.isSpeaking ? (0.3 + Math.sin(threeTime * 20) * 0.3 + Math.random() * 0.1) : 0.02;
+      mouthMesh.scale.set(1, Math.max(0.3, lipE * 3), 1);
+    }
+
+    // Blink
+    if (Math.random() < 0.005) {
+      // Quick blink
+      const lEye = threeCharacter.children.find(c => c.position.x === -0.18 && c.position.y === 1.72);
+      const rEye = threeCharacter.children.find(c => c.position.x === 0.18 && c.position.y === 1.72);
+      if (lEye && rEye) {
+        lEye.scale.y = 0.1;
+        rEye.scale.y = 0.1;
+        setTimeout(() => { 
+          if (lEye) lEye.scale.y = 1; 
+          if (rEye) rEye.scale.y = 1; 
+        }, 100);
+      }
+    }
+  }
+
+  threeRenderer.render(threeScene, threeCamera);
+  requestAnimationFrame(animate3D);
+}
+
+// ================================================================
+// PARTICLES
+// ================================================================
+class ParticleSystem {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.particles = [];
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    setInterval(() => this.spawn(), 2000);
+    this.animate();
+  }
+
+  resize() {
+    this.canvas.width = 1920;
+    this.canvas.height = 1080;
+  }
+
+  spawn() {
+    if (state.mode === 'idle' && Math.random() > 0.3) return;
+    for (let i = 0; i < 3; i++) {
+      this.particles.push({
+        x: 300 + Math.random() * 200,
+        y: 700 + Math.random() * 50,
+        vx: (Math.random() - 0.5) * 0.3,
+        vy: -(0.3 + Math.random() * 0.5),
+        life: 1,
+        size: 3 + Math.random() * 4,
+        color: ['rgba(255,0,79,', 'rgba(0,242,234,', 'rgba(255,215,0,'][Math.floor(Math.random() * 3)],
+      });
+    }
+  }
+
+  animate() {
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.particles.forEach((p, i) => {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= 0.008;
+      if (p.life <= 0) { this.particles.splice(i, 1); return; }
+      this.ctx.beginPath();
+      this.ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+      this.ctx.fillStyle = p.color + p.life + ')';
+      this.ctx.fill();
+    });
+    requestAnimationFrame(() => this.animate());
+  }
+}
+
+// ================================================================
+// INIT
+// ================================================================
+function init() {
+  // Load voices
+  if (synth) {
+    if (synth.getVoices().length > 0) console.log('🎙️ Voices ready');
+    synth.onvoiceschanged = () => console.log(`🎙️ ${synth.getVoices().length} voices`);
+  }
+
+  // Start 2D mode
+  load2D();
+
+  // Start particles
+  new ParticleSystem(particleCanvas);
+
+  // Connect WebSocket
+  connectWS();
+
+  // Reconnect on visibility
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) connectWS();
+  });
+
+  // Hide loading
+  setTimeout(() => loadingOverlay.classList.add('hidden'), 800);
+
+  // Expose commands to console
+  window.avatar = { speak: speakText, emote: setEmotion, mode: switchMode, ask: askRAG };
+
+  console.log(`
+╔══════════════════════════════════════╗
+║   AI Avatar PRO v2.0                ║
+╠══════════════════════════════════════╣
+║  Commands (F12 console):            ║
+║  avatar.speak('ข้อความ')            ║
+║  avatar.emote('happy')              ║
+║  avatar.mode('2d'|'3d')             ║
+║  avatar.ask('คำถาม')               ║
+╚══════════════════════════════════════╝
+  `);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+if (document.readyState === 'complete') init();
+else window.addEventListener('load', init);
+</script>
+</body>
+</html>
