@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Avatar Realistic — Live Selling Stream</title>
+<style>
+/* ==============================================================
+   AI AVATAR REALISTIC — Human-like Talking Head for Live Commerce
+   - OBS Browser Source (1920×1080, transparent background)
+   - Uses any photo → turns into talking 3D head
+   - Three.js + WebGL rendering
+   - Web Speech API TTS with Thai support
+   - WebSocket for chat events
+   - RAG API for AI answers
+   ============================================================== */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: transparent !important;
+  overflow: hidden;
+  font-family: 'Prompt', 'Kanit', 'Noto Sans Thai', sans-serif;
+  width: 1920px;
+  height: 1080px;
+  position: relative;
+}
+
+/* Photo upload panel */
+#setup-panel {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.85);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.8s;
+}
+
+#setup-panel.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#setup-panel h1 {
+  color: white;
+  font-size: 36px;
+  margin-bottom: 12px;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+}
+
+#setup-panel p {
+  color: rgba(255,255,255,0.7);
+  font-size: 18px;
+  margin-bottom: 30px;
+}
+
+#photo-upload-btn {
+  background: linear-gradient(135deg, #ff004f, #cc0040);
+  color: white;
+  border: none;
+  padding: 16px 40px;
+  font-size: 20px;
+  border-radius: 50px;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 600;
+  transition: transform 0.2s, box-shadow 0.2s;
+  box-shadow: 0 4px 20px rgba(255,0,79,0.3);
+}
+
+#photo-upload-btn:hover {
+  transform: scale(1.05);
+  box-shadow: 0 6px 30px rgba(255,0,79,0.5);
+}
+
+#photo-upload-btn:active {
+  transform: scale(0.95);
+}
+
+#photo-input { display: none; }
+
+#setup-panel .sample-hint {
+  color: rgba(255,255,255,0.4);
+  font-size: 14px;
+  margin-top: 20px;
+}
+
+/* Three.js canvas */
+#avatar-canvas {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 540px;
+  height: 720px;
+}
+
+/* Speech bubble */
+#speech-bubble {
+  position: absolute;
+  bottom: 700px;
+  right: 80px;
+  max-width: 500px;
+  background: linear-gradient(135deg, rgba(10,10,20,0.92), rgba(30,10,20,0.92));
+  border: 2px solid rgba(255,0,79,0.5);
+  border-radius: 18px 18px 4px 18px;
+  padding: 16px 20px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  opacity: 0;
+  transform: translateY(20px) scale(0.95);
+  transition: opacity 0.4s cubic-bezier(0.16,1,0.3,1), transform 0.4s cubic-bezier(0.16,1,0.3,1);
+  pointer-events: none;
+}
+
+#speech-bubble.show { opacity: 1; transform: translateY(0) scale(1); }
+
+#speech-bubble .r-user {
+  font-size: 15px;
+  color: #00f2ea;
+  font-weight: 600;
+  display: block;
+  margin-bottom: 4px;
+}
+
+#speech-bubble .r-text {
+  font-size: 24px;
+  color: #fff;
+  line-height: 1.5;
+  font-weight: 500;
+}
+
+/* Thinking indicator */
+#thinking-indicator {
+  position: absolute;
+  bottom: 700px;
+  right: 80px;
+  background: rgba(0,0,0,0.85);
+  border-radius: 18px;
+  padding: 12px 20px;
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 0.3s;
+  border: 2px solid #ff004f;
+}
+
+#thinking-indicator.show { opacity: 1; }
+
+/* Viewer comment */
+#viewer-comment {
+  position: absolute;
+  bottom: 730px;
+  left: 60px;
+  background: rgba(0,0,0,0.7);
+  padding: 10px 18px;
+  border-radius: 14px;
+  border-left: 4px solid #00f2ea;
+  max-width: 340px;
+  opacity: 0;
+  transform: translateX(-20px);
+  transition: opacity 0.4s, transform 0.4s ease;
+}
+
+#viewer-comment.show { opacity: 1; transform: translateX(0); }
+
+#viewer-comment .name { font-size: 15px; color: #00f2ea; font-weight: 600; }
+#viewer-comment .text { font-size: 18px; color: #ddd; display: block; }
+
+/* Status */
+#status-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  color: rgba(255,255,255,0.35);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 50;
+}
+
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.dot.idle { background: #666; }
+.dot.thinking { background: #ff004f; animation: pulse 0.5s infinite; }
+.dot.speaking { background: #00ff88; animation: pulse 0.3s infinite; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Gift / emotion popup */
+#emote-popup {
+  position: absolute;
+  top: 50px;
+  right: 80px;
+  font-size: 48px;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4));
+}
+
+#emote-popup.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- Setup Panel -->
+<div id="setup-panel">
+  <h1>🎭 AI Avatar — Realistic</h1>
+  <p>อัปโหลดรูปคนที่ต้องการให้เป็น AI Avatar<br>หรือใช้รูปตัวอย่าง</p>
+  <button id="photo-upload-btn">📸 เลือกรูปคน</button>
+  <input type="file" id="photo-input" accept="image/*">
+  <p class="sample-hint">แนะนำ: รูปหน้าตรง มองกล้อง แสงสว่าง</p>
+</div>
+
+<!-- Three.js Canvas -->
+<canvas id="avatar-canvas"></canvas>
+
+<!-- UI -->
+<div id="speech-bubble">
+  <span class="r-user" id="r-user"></span>
+  <span class="r-text" id="r-text">สวัสดีครับ</span>
+</div>
+
+<div id="thinking-indicator">
+  <span style="color:#fff;font-size:17px;">🤔 กำลังคิด</span>
+</div>
+
+<div id="viewer-comment">
+  <span class="name" id="v-name">@user</span>
+  <span class="text" id="v-text">comment</span>
+</div>
+
+<div id="emote-popup">😊</div>
+
+<div id="status-bar">
+  <span class="dot idle" id="status-dot"></span>
+  <span id="status-text">📸 เลือกรูปเพื่อเริ่ม</span>
+</div>
+
+<script>
+// ================================================================
+// AI Avatar — Realistic Talking Head
+// Uses Three.js (WebGL) with photo texture + audio-reactive mouth
+// ================================================================
+
+// ─── Config ─────────────────────────────────────────
+const CONFIG = {
+  wsUrl: 'ws://localhost:8190',
+  ragUrl: 'http://localhost:8188',
+  language: 'th-TH',
+  ttsRate: 0.92,
+  ttsPitch: 1.0,
+};
+
+// ─── DOM ─────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const canvas = $('avatar-canvas');
+const speechBubble = $('speech-bubble');
+const rText = $('r-text');
+const rUser = $('r-user');
+const thinking = $('thinking-indicator');
+const viewerComment = $('viewer-comment');
+const emotePopup = $('emote-popup');
+const statusDot = $('status-dot');
+const statusText = $('status-text');
+const setupPanel = $('setup-panel');
+const photoInput = $('photo-input');
+const photoBtn = $('photo-upload-btn');
+
+// ─── State ──────────────────────────────────────────
+const state = {
+  mode: 'idle',
+  emotion: 'neutral',
+  isSpeaking: false,
+  photoLoaded: false,
+};
+
+function setMode(mode) {
+  state.mode = mode;
+  const labels = { idle: '💫 พร้อม', thinking: '🤔 กำลังคิด', speaking: '🎙️ กำลังพูด' };
+  statusText.textContent = labels[mode] || mode;
+  statusDot.className = `dot ${mode}`;
+}
+
+function emote(emoji, duration = 2500) {
+  emotePopup.textContent = emoji;
+  emotePopup.className = 'show';
+  clearTimeout(emotePopup._t);
+  emotePopup._t = setTimeout(() => emotePopup.className = '', duration);
+}
+
+// ─── TTS ─────────────────────────────────────────────
+let synth = window.speechSynthesis;
+
+function getThaiVoice() {
+  const voices = synth.getVoices();
+  return voices.find(v => v.lang.startsWith('th')) || voices.find(v => v.lang.startsWith('en')) || voices[0];
+}
+
+function speakText(text, callback) {
+  if (!synth) return callback?.();
+  if (synth.speaking) synth.cancel();
+
+  state.isSpeaking = true;
+  setMode('speaking');
+  if (window.faceAnim) window.faceAnim.setSpeaking(true);
+
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = getThaiVoice();
+  u.lang = CONFIG.language;
+  u.rate = CONFIG.ttsRate;
+  u.pitch = CONFIG.ttsPitch;
+
+  u.onend = () => {
+    state.isSpeaking = false;
+    setMode('idle');
+    if (window.faceAnim) window.faceAnim.setSpeaking(false);
+    callback?.();
+  };
+  u.onerror = () => {
+    state.isSpeaking = false;
+    setMode('idle');
+    if (window.faceAnim) window.faceAnim.setSpeaking(false);
+  };
+
+  synth.speak(u);
+}
+
+// ─── Speech Bubble ──────────────────────────────────
+function showSpeech(text, username = '') {
+  rText.textContent = text;
+  rUser.textContent = username ? `💬 @${username}` : '';
+  speechBubble.className = 'show';
+  thinking.className = '';
+}
+
+function hideSpeech() { speechBubble.className = ''; }
+
+function showThinking() {
+  thinking.className = 'show';
+  speechBubble.className = '';
+  setMode('thinking');
+}
+
+// ─── Viewer Comment ─────────────────────────────────
+function showComment(username, text) {
+  $('v-name').textContent = `@${username}`;
+  $('v-text').textContent = text;
+  viewerComment.className = 'show';
+  clearTimeout(viewerComment._t);
+  viewerComment._t = setTimeout(() => viewerComment.className = '', 8000);
+}
+
+// ─── RAG API ────────────────────────────────────────
+async function askRAG(query) {
+  showThinking();
+  try {
+    const resp = await fetch(`${CONFIG.ragUrl}/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, language: 'th', top_k: 3 }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await resp.json();
+    const answer = data.answer || 'ขออภัยด้วยนะคะ';
+    showSpeech(answer);
+    speakText(answer, () => {
+      setMode('idle');
+      setTimeout(hideSpeech, 6000);
+    });
+    return answer;
+  } catch (err) {
+    showSpeech('ระบบขออภัยค่ะ');
+    setMode('idle');
+    return '';
+  }
+}
+
+// ─── WebSocket ──────────────────────────────────────
+let ws = null;
+
+function connectWS() {
+  if (ws?.readyState === WebSocket.OPEN) return;
+  ws = new WebSocket(CONFIG.wsUrl);
+  ws.onopen = () => {
+    setMode('idle');
+    ws.send(JSON.stringify({ type: 'avatar_ready', version: 'realistic' }));
+  };
+  ws.onmessage = (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data.type === 'comment') {
+        showComment(data.username, data.comment);
+        if (!state.isSpeaking && state.mode !== 'thinking') {
+          setTimeout(() => askRAG(data.comment), 2000 + Math.random() * 1000);
+        }
+      }
+      if (data.type === 'gift') emote('🎉', 3000);
+      if (data.type === 'join') showComment(data.username, 'เข้ามาชมสินค้า!');
+    } catch(e) {}
+  };
+  ws.onclose = () => { ws = null; setTimeout(connectWS, 3000); };
+}
+
+// ================================================================
+// 3D REALISTIC FACE ENGINE
+// Uses Three.js loaded from CDN
+// ================================================================
+
+let scene, camera, renderer;
+let faceMesh, faceTexture;
+let lipSync = { value: 0, target: 0 };
+let headGroup;
+let loadingInterval;
+
+// Load Three.js from CDN
+function loadThreeJS(callback) {
+  if (typeof THREE !== 'undefined') { callback(); return; }
+
+  statusText.textContent = '⏳ กำลังโหลด 3D Engine...';
+
+  const script = document.createElement('script');
+  script.src = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js';
+  script.onload = () => {
+    statusText.textContent = '🎨 สร้าง Avatar...';
+    setTimeout(callback, 100);
+  };
+  script.onerror = () => {
+    statusText.textContent = '❌ โหลด Three.js ไม่สำเร็จ';
+  };
+  document.head.appendChild(script);
+}
+
+function initScene() {
+  const W = canvas.clientWidth || 540;
+  const H = canvas.clientHeight || 720;
+  canvas.width = W * 2;
+  canvas.height = H * 2;
+
+  scene = new THREE.Scene();
+
+  camera = new THREE.PerspectiveCamera(25, W / H, 1, 100);
+  camera.position.set(0, 0.8, 5.5);
+  camera.lookAt(0, 0.2, 0);
+
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: true,
+  });
+  renderer.setSize(W * 2, H * 2, false);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  // Lighting
+  const ambient = new THREE.AmbientLight(0x8888aa, 1.0);
+  scene.add(ambient);
+
+  const key = new THREE.DirectionalLight(0xffeedd, 2.5);
+  key.position.set(2, 3, 3);
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(0x8888ff, 0.8);
+  fill.position.set(-2, 1, 2);
+  scene.add(fill);
+
+  const rim = new THREE.DirectionalLight(0x4488ff, 0.6);
+  rim.position.set(0, -1, -4);
+  scene.add(rim);
+
+  // Background glow
+  const bgGlow = new THREE.DirectionalLight(0xff8844, 0.3);
+  bgGlow.position.set(0, 0, -5);
+  scene.add(bgGlow);
+
+  // Floor shadow
+  const shadowGeo = new THREE.PlaneGeometry(6, 3);
+  const shadowMat = new THREE.ShadowMaterial({ opacity: 0.15 });
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = -0.5;
+  shadow.receiveShadow = true;
+  scene.add(shadow);
+}
+
+function buildFaceFromPhoto(texture) {
+  headGroup = new THREE.Group();
+  faceTexture = texture;
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // ─── Create face plane with photo ───
+  // Face shape (oval)
+  const faceShape = new THREE.Shape();
+  const w = 0.8, h = 1.0;
+  faceShape.moveTo(-w * 0.85, 0);
+  faceShape.quadraticCurveTo(-w, h * 0.25, -w * 0.7, h * 0.55);
+  faceShape.quadraticCurveTo(-w * 0.3, h, 0, h * 0.65);
+  faceShape.quadraticCurveTo(w * 0.3, h, w * 0.7, h * 0.55);
+  faceShape.quadraticCurveTo(w, h * 0.25, w * 0.85, 0);
+  faceShape.quadraticCurveTo(w, -h * 0.2, w * 0.7, -h * 0.4);
+  faceShape.quadraticCurveTo(w * 0.3, -h, 0, -h * 0.7);
+  faceShape.quadraticCurveTo(-w * 0.3, -h, -w * 0.7, -h * 0.4);
+  faceShape.quadraticCurveTo(-w, -h * 0.2, -w * 0.85, 0);
+
+  const faceGeo = new THREE.ShapeGeometry(faceShape);
+  // Subdivide for deformation
+  faceGeo = new THREE.BufferGeometry();
+  const segments = 24;
+  const vertices = [];
+  const uvs = [];
+  const indices = [];
+  
+  for (let j = 0; j <= segments; j++) {
+    const v = j / segments;
+    const y = -h + v * h * 2;
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      // Elliptical face shape
+      const angle = Math.PI * v;
+      const rx = w * Math.sin(angle) * 0.95;
+      const x = -rx + u * rx * 2;
+      vertices.push(x, y, 0);
+      uvs.push(u, 1 - v);
+    }
+  }
+  
+  for (let j = 0; j < segments; j++) {
+    for (let i = 0; i < segments; i++) {
+      const a = j * (segments + 1) + i;
+      const b = a + 1;
+      const c = a + segments + 1;
+      const d = c + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+  
+  faceGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  faceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  faceGeo.setIndex(indices);
+  faceGeo.computeVertexNormals();
+
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: texture,
+    roughness: 0.4,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+    shadowSide: THREE.FrontSide,
+  });
+
+  faceMesh = new THREE.Mesh(faceGeo, faceMat);
+  faceMesh.name = 'face';
+  headGroup.add(faceMesh);
+
+  // Store original vertex positions for mouth animation
+  const pos = faceGeo.attributes.position;
+  faceGeo.userData.origPos = new Float32Array(pos.array);
+
+  // ─── Body (simplified shoulders) ───
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1a2e,
+    roughness: 0.8,
+    metalness: 0.0,
+  });
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 1.1, 0.8, 12),
+    bodyMat
+  );
+  body.position.y = -0.6;
+  headGroup.add(body);
+
+  // Collar (shirt)
+  const collarMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.6,
+  });
+  const collar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.03, 8, 16),
+    collarMat
+  );
+  collar.position.y = -0.2;
+  collar.rotation.x = Math.PI / 2;
+  headGroup.add(collar);
+
+  // ─── Hair (simple cap) ───
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x1a0f0a,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.85, 24, 24, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    hairMat
+  );
+  hair.position.y = 0.15;
+  hair.scale.set(1.05, 0.6, 1.1);
+  headGroup.add(hair);
+
+  // ─── Neck ───
+  const neckMat = new THREE.MeshStandardMaterial({
+    color: 0xf0c8a8,
+    roughness: 0.6,
+  });
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.2, 0.15, 10),
+    neckMat
+  );
+  neck.position.y = -0.08;
+  headGroup.add(neck);
+
+  scene.add(headGroup);
+
+  // Start animation
+  animate();
+}
+
+// ─── Mouth Animation ────────────────────────────────
+const faceAnim = {
+  isSpeaking: false,
+  mouthOpen: 0,
+  eyeBlink: 0,
+  headTilt: { x: 0, y: 0 },
+  breath: 0,
+  time: 0,
+
+  setSpeaking(val) {
+    this.isSpeaking = val;
+  },
+
+  update() {
+    this.time += 0.016;
+    this.breath = Math.sin(this.time * 1.2) * 0.008;
+
+    // Mouth smooth following
+    const target = this.isSpeaking ? 0.6 + Math.sin(this.time * 18 + Math.random() * 0.5) * 0.4 : 0;
+    this.mouthOpen += (target - this.mouthOpen) * 0.15;
+
+    // Head micro-movements
+    this.headTilt.x = Math.sin(this.time * 0.3) * 0.015;
+    this.headTilt.y = Math.sin(this.time * 0.5) * 0.01 + this.breath;
+
+    // Animate face mesh vertices (mouth region)
+    if (faceMesh) {
+      const geo = faceMesh.geometry;
+      const pos = geo.attributes.position;
+      const orig = geo.userData.origPos;
+      if (pos && orig) {
+        const arr = pos.array;
+        for (let i = 0; i < arr.length; i += 3) {
+          const x = orig[i];
+          const y = orig[i + 1];
+          // Mouth region: y around -0.1 to -0.3
+          const mouthCenter = -0.2;
+          const mouthWidth = 0.3;
+          const dy = Math.abs(y - mouthCenter);
+          const dx = Math.abs(x);
+
+          if (dy < 0.25 && dx < 0.3) {
+            const falloff = Math.max(0, 1 - dy / 0.25) * Math.max(0, 1 - dx / 0.3);
+            const open = this.mouthOpen * falloff * 0.12;
+            arr[i + 1] = orig[i + 1] + open;
+          }
+        }
+        pos.needsUpdate = true;
+        geo.computeVertexNormals();
+      }
+    }
+
+    // Animate head group
+    if (headGroup) {
+      headGroup.position.y = this.breath;
+      headGroup.rotation.x = this.headTilt.x;
+      headGroup.rotation.y = this.headTilt.y;
+    }
+  }
+};
+
+window.faceAnim = faceAnim;
+
+// ─── Animation Loop ─────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  if (!renderer || !scene || !camera) return;
+
+  faceAnim.update();
+
+  // Blink
+  if (Math.random() < 0.004) {
+    // Blink: scale face mesh Y to 0 momentarily
+    // We'll do it differently - blink via material opacity of eyelids
+    // For simplicity, skip in this version
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ─── Load Photo ─────────────────────────────────────
+function loadPhoto(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      // Create texture from photo
+      const texture = new THREE.Texture(img);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.needsUpdate = true;
+
+      // Remove loading placeholder
+      if (loadingInterval) clearInterval(loadingInterval);
+
+      // Build the 3D talking head
+      buildFaceFromPhoto(texture);
+
+      // Enable UI
+      state.photoLoaded = true;
+      setupPanel.classList.add('hidden');
+      statusText.textContent = '💫 พร้อมแล้ว';
+      setMode('idle');
+
+      // Connect WebSocket
+      connectWS();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ─── Init ───────────────────────────────────────────
+function init() {
+  // Photo upload
+  photoBtn.addEventListener('click', () => photoInput.click());
+  photoInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) {
+      loadPhoto(e.target.files[0]);
+    }
+  });
+
+  // Also accept URL param
+  const urlParams = new URLSearchParams(window.location.search);
+  const photoUrl = urlParams.get('photo');
+  if (photoUrl) {
+    fetch(photoUrl)
+      .then(r => r.blob())
+      .then(blob => loadPhoto(new File([blob], 'avatar.jpg', { type: 'image/jpeg' })));
+  }
+
+  // Load voices
+  if (synth) {
+    if (synth.getVoices().length > 0) console.log('Voices ready');
+    synth.onvoiceschanged = () => console.log(`🎙️ ${synth.getVoices().length} voices`);
+  }
+
+  // Load Three.js
+  loadThreeJS(() => {
+    initScene();
+    statusText.textContent = '📸 เลือกรูปเพื่อเริ่ม';
+  });
+
+  // Expose console commands
+  window.avatar = {
+    speak: speakText,
+    ask: askRAG,
+    loadPhoto: (url) => {
+      fetch(url).then(r => r.blob()).then(b => loadPhoto(new File([b], 'img.jpg', { type: 'image/jpeg' })));
+    },
+  };
+
+  console.log(`
+╔══════════════════════════════════════╗
+║  AI Avatar — Realistic Talking Head ║
+╠══════════════════════════════════════╣
+║  📸 อัปโหลดรูป = คลิกปุ่ม           ║
+║  🖼️ URL param: ?photo=URL           ║
+║  💬 Console: avatar.speak('text')   ║
+║  🤖 Console: avatar.ask('question') ║
+╚══════════════════════════════════════╝
+  `);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+if (document.readyState === 'complete') init();
+else window.addEventListener('load', init);
+</script>
+</body>
+</html>
