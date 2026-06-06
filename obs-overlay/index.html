@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TikTok AI Bridge — OBS Overlay</title>
+<style>
+  /* ================================================================
+     OBS Overlay — Dark theme, readable on stream, no CPU-heavy animations
+     ================================================================ */
+  
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  
+  :root {
+    --bg: rgba(0, 0, 0, 0.75);
+    --text: #ffffff;
+    --text-dim: #aaaaaa;
+    --accent: #ff004f;      /* TikTok red/pink */
+    --accent2: #00f2ea;     /* TikTok cyan */
+    --card-bg: rgba(255, 255, 255, 0.08);
+    --card-border: rgba(255, 255, 255, 0.12);
+    --ai-bg: rgba(0, 242, 234, 0.12);
+    --ai-border: rgba(0, 242, 234, 0.3);
+    --font: 'Segoe UI', 'Sarabun', sans-serif;
+  }
+  
+  body {
+    font-family: var(--font);
+    background: transparent;
+    color: var(--text);
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    position: relative;
+  }
+  
+  /* ─── Layout ────────────────────────────────────────── */
+  
+  .overlay {
+    display: grid;
+    grid-template-columns: 1fr 480px;
+    grid-template-rows: 1fr auto;
+    gap: 16px;
+    padding: 20px;
+    width: 100%;
+    height: 100%;
+  }
+  
+  /* ─── Comments Panel (Left - main area) ─────────────── */
+  
+  .comments-panel {
+    grid-column: 1;
+    grid-row: 1;
+    background: var(--bg);
+    border-radius: 12px;
+    padding: 16px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--card-border);
+  }
+  
+  .comments-panel h2 {
+    font-size: 18px;
+    color: var(--accent);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  
+  .comments-panel h2 .count {
+    font-size: 14px;
+    color: var(--text-dim);
+    font-weight: normal;
+  }
+  
+  .comments-list {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+  
+  .comment-item {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    border-left: 3px solid var(--accent);
+    animation: fadeIn 0.3s ease;
+    transition: opacity 0.5s;
+  }
+  
+  .comment-item .user {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent2);
+    margin-bottom: 4px;
+  }
+  
+  .comment-item .text {
+    font-size: 16px;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  
+  .comment-item .time {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+  
+  /* ─── AI Reply Panel (Right sidebar) ────────────────── */
+  
+  .ai-panel {
+    grid-column: 2;
+    grid-row: 1;
+    background: var(--bg);
+    border-radius: 12px;
+    padding: 16px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--ai-border);
+  }
+  
+  .ai-panel h2 {
+    font-size: 18px;
+    color: var(--accent2);
+    margin-bottom: 12px;
+    flex-shrink: 0;
+  }
+  
+  .ai-reply-list {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+  
+  .ai-reply-item {
+    background: var(--ai-bg);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    border-left: 3px solid var(--accent2);
+    animation: fadeIn 0.3s ease;
+  }
+  
+  .ai-reply-item .question {
+    font-size: 14px;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+  
+  .ai-reply-item .question::before {
+    content: "💬 ";
+  }
+  
+  .ai-reply-item .answer {
+    font-size: 16px;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  
+  .ai-reply-item .answer::before {
+    content: "🤖 ";
+  }
+  
+  .ai-reply-item .user-tag {
+    font-size: 12px;
+    color: var(--accent);
+    margin-top: 4px;
+  }
+  
+  /* ─── Status Bar (Bottom) ───────────────────────────── */
+  
+  .status-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 13px;
+    border: 1px solid var(--card-border);
+  }
+  
+  .status-bar .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  
+  .status-bar .dot.connected { background: #00ff88; }
+  .status-bar .dot.disconnected { background: #ff4444; }
+  .status-bar .dot.reconnecting { background: #ffaa00; }
+  
+  .status-bar .stat {
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  
+  .status-bar .stat span {
+    color: var(--text);
+    font-weight: 600;
+  }
+  
+  /* ─── Gift Alert ────────────────────────────────────── */
+  
+  .gift-alert {
+    position: fixed;
+    top: 40px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(135deg, #ff004f, #ff6600);
+    border-radius: 12px;
+    padding: 14px 28px;
+    font-size: 22px;
+    font-weight: bold;
+    z-index: 100;
+    animation: giftIn 0.5s ease, giftOut 0.5s ease 4.5s forwards;
+    pointer-events: none;
+    white-space: nowrap;
+    box-shadow: 0 4px 20px rgba(255, 0, 79, 0.4);
+  }
+  
+  /* ─── Join Alert ────────────────────────────────────── */
+  
+  .join-alert {
+    position: fixed;
+    top: 100px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.8);
+    border-radius: 20px;
+    padding: 8px 20px;
+    font-size: 16px;
+    z-index: 99;
+    animation: fadeIn 0.3s ease, fadeOut 0.5s ease 2.5s forwards;
+    pointer-events: none;
+    white-space: nowrap;
+    border: 1px solid var(--accent2);
+  }
+  
+  /* ─── Animations ────────────────────────────────────── */
+  
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  
+  @keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; transform: translateY(-10px); }
+  }
+  
+  @keyframes giftIn {
+    from { opacity: 0; transform: translateX(-50%) scale(0.5); }
+    to { opacity: 1; transform: translateX(-50%) scale(1); }
+  }
+  
+  @keyframes giftOut {
+    from { opacity: 1; }
+    to { opacity: 0; transform: translateX(-50%) scale(1.2); }
+  }
+  
+  /* ─── Scrollbar ─────────────────────────────────────── */
+  
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="overlay" id="app">
+  <!-- Comments Panel -->
+  <div class="comments-panel">
+    <h2>
+      💬 สนทนา <span class="count" id="comment-count">0 ข้อความ</span>
+    </h2>
+    <div class="comments-list" id="comments-list"></div>
+  </div>
+  
+  <!-- AI Reply Panel -->
+  <div class="ai-panel">
+    <h2>🤖 AI ตอบกลับ</h2>
+    <div class="ai-reply-list" id="ai-reply-list"></div>
+  </div>
+  
+  <!-- Status Bar -->
+  <div class="status-bar">
+    <span>
+      <span class="dot disconnected" id="status-dot"></span>
+      <span id="status-text">กำลังเชื่อมต่อ...</span>
+    </span>
+    <span class="stat">💬 <span id="stat-comments">0</span></span>
+    <span class="stat">🤖 <span id="stat-replies">0</span></span>
+    <span class="stat">🎁 <span id="stat-gifts">0</span></span>
+    <span class="stat" id="streamer-name"></span>
+  </div>
+</div>
+
+<!-- Gift/Join Alert Container -->
+<div id="alerts"></div>
+
+<script>
+// ================================================================
+// OBS Overlay — WebSocket Client
+// ================================================================
+
+const WS_URL = 'ws://localhost:8190';  // Same as OBS_WS_PORT in config
+const COMMENTS_MAX = 50;
+const AI_REPLIES_MAX = 20;
+
+// ─── DOM References ──────────────────────────────────────────
+
+const commentsList = document.getElementById('comments-list');
+const aiReplyList = document.getElementById('ai-reply-list');
+const commentCount = document.getElementById('comment-count');
+const statusDot = document.getElementById('status-dot');
+const statusText = document.getElementById('status-text');
+const statComments = document.getElementById('stat-comments');
+const statReplies = document.getElementById('stat-replies');
+const statGifts = document.getElementById('stat-gifts');
+const streamerName = document.getElementById('streamer-name');
+const alertsContainer = document.getElementById('alerts');
+
+// ─── State ──────────────────────────────────────────────────
+
+let ws = null;
+let reconnectTimer = null;
+let stats = { comments: 0, replies: 0, gifts: 0 };
+
+// ─── WebSocket ──────────────────────────────────────────────
+
+function connect() {
+  if (ws && ws.readyState === WebSocket.OPEN) return;
+  
+  setStatus('disconnected', 'กำลังเชื่อมต่อ...');
+  
+  try {
+    ws = new WebSocket(WS_URL);
+  } catch (e) {
+    setStatus('disconnected', 'เชื่อมต่อไม่ได้');
+    scheduleReconnect();
+    return;
+  }
+  
+  ws.onopen = () => {
+    setStatus('connected', '🟢 เชื่อมต่อแล้ว');
+    clearTimeout(reconnectTimer);
+  };
+  
+  ws.onclose = () => {
+    setStatus('disconnected', 'หลุดการเชื่อมต่อ กำลัง reconnect...');
+    scheduleReconnect();
+  };
+  
+  ws.onerror = () => {
+    // onclose will fire after this
+  };
+  
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      handleMessage(msg);
+    } catch (e) {
+      console.error('Parse error:', e);
+    }
+  };
+}
+
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(connect, 3000);
+}
+
+function setStatus(state, text) {
+  statusDot.className = 'dot ' + state;
+  statusText.textContent = text;
+}
+
+// ─── Message Handler ────────────────────────────────────────
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'comment':
+      addComment(msg.data.user, msg.data.comment);
+      stats.comments++;
+      updateStats();
+      break;
+      
+    case 'ai_reply':
+      addAiReply(msg.data.user, msg.data.question, msg.data.answer);
+      stats.replies++;
+      updateStats();
+      break;
+      
+    case 'gift':
+      showGift(msg.data.user, msg.data.gift, msg.data.count);
+      stats.gifts++;
+      updateStats();
+      break;
+      
+    case 'join':
+      showJoin(msg.data.user);
+      break;
+      
+    case 'system':
+      if (msg.data.message) {
+        streamerName.textContent = '🎥 ' + msg.data.message;
+      }
+      break;
+  }
+}
+
+// ─── Comment ────────────────────────────────────────────────
+
+function addComment(user, text) {
+  const el = document.createElement('div');
+  el.className = 'comment-item';
+  el.innerHTML = `
+    <div class="user">@${escapeHtml(user)}</div>
+    <div class="text">${escapeHtml(text)}</div>
+    <div class="time">${getTime()}</div>
+  `;
+  
+  commentsList.appendChild(el);
+  trimList(commentsList, COMMENTS_MAX);
+  updateCommentCount();
+}
+
+// ─── AI Reply ───────────────────────────────────────────────
+
+function addAiReply(user, question, answer) {
+  const el = document.createElement('div');
+  el.className = 'ai-reply-item';
+  el.innerHTML = `
+    <div class="question">${escapeHtml(question)}</div>
+    <div class="answer">${escapeHtml(answer)}</div>
+    <div class="user-tag">→ @${escapeHtml(user)}</div>
+  `;
+  
+  aiReplyList.appendChild(el);
+  trimList(aiReplyList, AI_REPLIES_MAX);
+}
+
+// ─── Gift Alert ─────────────────────────────────────────────
+
+function showGift(user, giftName, count) {
+  const el = document.createElement('div');
+  el.className = 'gift-alert';
+  el.textContent = `🎁 @${user} ส่ง ${giftName} ×${count}`;
+  alertsContainer.appendChild(el);
+  
+  setTimeout(() => el.remove(), 5000);
+}
+
+// ─── Join Alert ─────────────────────────────────────────────
+
+function showJoin(user) {
+  const el = document.createElement('div');
+  el.className = 'join-alert';
+  el.textContent = `👋 @${user} เข้ามาดู`;
+  alertsContainer.appendChild(el);
+  
+  setTimeout(() => el.remove(), 3000);
+}
+
+// ─── Helpers ────────────────────────────────────────────────
+
+function trimList(parent, max) {
+  while (parent.children.length > max) {
+    parent.removeChild(parent.firstChild);
+  }
+}
+
+function updateCommentCount() {
+  const count = commentsList.children.length;
+  commentCount.textContent = `${count} ข้อความ`;
+}
+
+function updateStats() {
+  statComments.textContent = stats.comments;
+  statReplies.textContent = stats.replies;
+  statGifts.textContent = stats.gifts;
+}
+
+function getTime() {
+  const now = new Date();
+  return now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// ─── Start ──────────────────────────────────────────────────
+
+// Connect immediately
+connect();
+
+// Periodically check connection
+setInterval(() => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setStatus('reconnecting', 'reconnecting...');
+    connect();
+  }
+}, 10000);
+
+console.log('📺 TikTok AI Bridge — OBS Overlay loaded');
+</script>
+</body>
+</html>

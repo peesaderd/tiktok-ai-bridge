@@ -1,0 +1,5 @@
+[Dependencies]
+TikTokLive>=6.0.0
+websockets>=12.0
+httpx>=0.25.0
+asyncio
