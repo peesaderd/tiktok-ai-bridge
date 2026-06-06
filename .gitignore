@@ -27,3 +27,4 @@ Thumbs.db
 
 # Numpy saved vectors
 *.npy
+.aider*

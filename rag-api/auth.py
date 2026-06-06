@@ -9,12 +9,12 @@ Usage:
 
 import os
 import hmac
+import json
 from typing import Dict, Optional
 from fastapi import HTTPException, Security
 from fastapi.security import APIKeyHeader
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-
 
 def load_api_keys() -> Dict[str, str]:
     """
@@ -24,7 +24,6 @@ def load_api_keys() -> Dict[str, str]:
     """
     keys_str = os.getenv("RAG_API_KEYS", "{}")
     try:
-        import json
         keys = json.loads(keys_str)
     except json.JSONDecodeError:
         keys = {}
@@ -35,7 +34,6 @@ def load_api_keys() -> Dict[str, str]:
         keys["__master__"] = master
 
     return keys
-
 
 def get_tenant_from_key(api_key: str) -> Optional[str]:
     """
@@ -59,7 +57,6 @@ def get_tenant_from_key(api_key: str) -> Optional[str]:
 
     return None
 
-
 def find_tenant_by_name(name: str) -> Optional[str]:
     """Find tenant_id by name or return as-is if it exists."""
     keys = load_api_keys()
@@ -67,7 +64,6 @@ def find_tenant_by_name(name: str) -> Optional[str]:
         if tenant_id == name or tenant_id == "__master__":
             return tenant_id
     return name  # Allow any tenant name if no keys configured
-
 
 async def verify_api_key(
     api_key: str = Security(api_key_header),

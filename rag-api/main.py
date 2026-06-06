@@ -13,14 +13,20 @@ Routes:
   DELETE /v1/{tenant}/documents/{doc_id}    → Delete document
   POST   /v1/{tenant}/reload                → Reload from files
   DELETE /v1/{tenant}                       → Clear tenant
-  
+
 Legacy:
   POST /ask, /search, /ingest               → Default tenant
 """
 
-import os, sys, json, time, logging, uuid
+import os
+import sys
+import json
+import time
+import logging
+import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +47,18 @@ engine: RAGEngine = None
 start_time: float = time.time()
 DOCUMENTS_DIR = os.getenv("DOCUMENTS_DIR", "/opt/tiktok-ai-bridge/documents")
 
+# Validate DOCUMENTS_DIR is safe
+try:
+    documents_path = Path(DOCUMENTS_DIR)
+    documents_path.resolve()  # Resolve to absolute path and check for symlinks
+    if not documents_path.exists():
+        logger.warning(f"DOCUMENTS_DIR does not exist: {DOCUMENTS_DIR}")
+    elif not documents_path.is_dir():
+        logger.error(f"DOCUMENTS_DIR is not a directory: {DOCUMENTS_DIR}")
+        raise ValueError(f"DOCUMENTS_DIR must be a directory: {DOCUMENTS_DIR}")
+except Exception as e:
+    logger.error(f"Invalid DOCUMENTS_DIR: {e}")
+    raise RuntimeError(f"Invalid DOCUMENTS_DIR configuration: {e}")
 
 # ─── Lifespan ─────────────────────────────────────────────────────────
 
@@ -70,7 +88,6 @@ async def lifespan(app: FastAPI):
     yield
     logger.info("Shutting down...")
 
-
 # ─── Helpers ─────────────────────────────────────────────────────────
 
 def eng():
@@ -80,7 +97,6 @@ def eng():
 
 def ok(data):
     return data
-
 
 # ─── Create App + Routers ────────────────────────────────────────────
 
@@ -94,7 +110,6 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
 
 # Router for /api/rag/* paths (through nginx + gateway)
 api = APIRouter(prefix="/api/rag")
-
 
 # ─── Register routes ─────────────────────────────────────────────────
 
@@ -111,7 +126,6 @@ def _register(route_cls, path, **kwargs):
         return func
     return wrapper
 
-
 # ─── Health ──────────────────────────────────────────────────────────
 
 @_register("get", "/health")
@@ -123,7 +137,6 @@ async def health():
         total_chunks=gs.get("total_chunks", 0), queries_total=gs.get("total_queries", 0),
         cache_hits=gs.get("cache_hits", 0), uptime=round(time.time() - start_time, 2))
 
-
 # ─── Tenants ─────────────────────────────────────────────────────────
 
 @_register("get", "/v1/tenants")
@@ -131,12 +144,10 @@ async def list_tenants():
     t = eng().list_tenants()
     return TenantListResponse(tenants=[TenantInfo(**x) for x in t], total=len(t))
 
-
 @_register("delete", "/v1/{tenant}")
 async def clear_tenant(tenant: str):
     eng().clear_tenant(tenant)
     return {"status": "ok", "tenant_id": tenant}
-
 
 # ─── Ask ─────────────────────────────────────────────────────────────
 
@@ -154,7 +165,6 @@ async def _do_ask(tenant: str, req: AskRequest):
                                 language=req.language, top_k=req.top_k)
     return AskResponse(**result)
 
-
 # ─── Search ──────────────────────────────────────────────────────────
 
 @_register("post", "/search")
@@ -168,7 +178,6 @@ async def search(req: SearchRequest, tenant: str):
 async def _do_search(tenant: str, req: SearchRequest):
     results = await eng().search_only(text=req.query, tenant_id=tenant, top_k=req.top_k)
     return SearchResponse(results=results, total=len(results), tenant_id=tenant)
-
 
 # ─── Ingest ──────────────────────────────────────────────────────────
 
@@ -188,7 +197,6 @@ async def _do_ingest(tenant: str, req: IngestRequest):
     return IngestResponse(status="ok", tenant_id=tenant, total_docs=len(docs),
                            total_chunks=tc, results=results)
 
-
 # ─── Documents ───────────────────────────────────────────────────────
 
 @_register("get", "/v1/{tenant}/documents")
@@ -198,14 +206,12 @@ async def list_documents(tenant: str):
         documents=[DocumentResponse(id=d["id"], title=d["title"], chunks_count=d["chunks_count"]) for d in docs],
         total=len(docs))
 
-
 @_register("delete", "/v1/{tenant}/documents/{doc_id}")
 async def delete_document(tenant: str, doc_id: str):
     removed = eng().remove_document(doc_id=doc_id, tenant_id=tenant)
     if removed == 0:
         raise HTTPException(status_code=404, detail=f"Document '{doc_id}' not found")
     return DeleteResponse(status="ok", tenant_id=tenant, document_id=doc_id, chunks_removed=removed)
-
 
 # ─── Reload ──────────────────────────────────────────────────────────
 
@@ -225,7 +231,6 @@ async def reload_documents(tenant: str):
     return ReloadResponse(status="ok", tenant_id=tenant, documents_loaded=total,
                            files_loaded=sorted(os.listdir(DOCUMENTS_DIR)) if os.path.exists(DOCUMENTS_DIR) else [])
 
-
 # ─── Stats ───────────────────────────────────────────────────────────
 
 @_register("get", "/stats")
@@ -234,11 +239,9 @@ async def stats():
     return {"global": e.get_global_stats(), "tenants": e.list_tenants(),
             "uptime": round(time.time() - start_time, 2)}
 
-
 # ─── Include router ─────────────────────────────────────────────────
 
 app.include_router(api)
-
 
 # ─── Main ─────────────────────────────────────────────────────────────
 

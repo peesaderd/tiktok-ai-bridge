@@ -20,7 +20,6 @@ import numpy as np
 from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field
 
-
 # ─── Config ────────────────────────────────────────────────────────────
 
 @dataclass
@@ -47,7 +46,6 @@ class RAGConfig:
             embedding_model=os.getenv("EMBEDDING_MODEL", "mistral-embed"),
         )
 
-
 # ─── Document Models ──────────────────────────────────────────────────
 
 @dataclass
@@ -70,6 +68,7 @@ class Document:
             "tenant_id": self.tenant_id,
         }
 
+# ─── Chunk Model ────────────────────────────────────────────────────
 
 @dataclass
 class Chunk:
@@ -105,8 +104,11 @@ class EmbeddingClient:
                 base_url="https://api.deepseek.com",
             )
         else:
+            api_key = os.getenv("MISTRAL_API_KEY") or os.getenv("OPENAI_API_KEY")
+            if not api_key:
+                raise ValueError("No API key provided for embedding client")
             self.client = openai.OpenAI(
-                api_key=os.getenv("MISTRAL_API_KEY") or os.getenv("OPENAI_API_KEY"),
+                api_key=api_key,
                 base_url=os.getenv("EMBEDDING_API_URL"),
             )
 
@@ -131,30 +133,37 @@ class EmbeddingClient:
 
     async def _embed_sync(self, text: str) -> np.ndarray:
         """Sync wrapper — openai client is sync, but we run in async context."""
-        return self._retry_with_backoff(
-            lambda: np.array(
-                self.client.embeddings.create(model=self.model, input=text)
-                .data[0].embedding
+        try:
+            return self._retry_with_backoff(
+                lambda: np.array(
+                    self.client.embeddings.create(model=self.model, input=text)
+                    .data[0].embedding
+                )
             )
-        )
+        except Exception as e:
+            print(f"[embed] Error: {str(e)}")
+            return np.zeros(self._get_dim())
 
     async def embed_batch(self, texts: List[str]) -> List[np.ndarray]:
         if not texts:
             return []
         truncated = [t[:8000] if t else "" for t in texts]
-        return self._retry_with_backoff(
-            lambda: [
-                np.array(d.embedding)
-                for d in sorted(
-                    self.client.embeddings.create(model=self.model, input=truncated).data,
-                    key=lambda x: x.index,
-                )
-            ]
-        )
+        try:
+            return self._retry_with_backoff(
+                lambda: [
+                    np.array(d.embedding)
+                    for d in sorted(
+                        self.client.embeddings.create(model=self.model, input=truncated).data,
+                        key=lambda x: x.index,
+                    )
+                ]
+            )
+        except Exception as e:
+            print(f"[embed] Batch error: {str(e)}")
+            return [np.zeros(self._get_dim()) for _ in texts]
 
     def _get_dim(self) -> int:
         return 1024 if "mistral" in self.model else 1536
-
 
 # ─── Vector Store ─────────────────────────────────────────────────────
 
@@ -238,7 +247,6 @@ class VectorStore:
     def count(self) -> int:
         return len(self.chunks)
 
-
 # ─── LLM Client ───────────────────────────────────────────────────────
 
 class LLMClient:
@@ -259,25 +267,37 @@ class LLMClient:
         provider = os.getenv("LLM_PROVIDER", "mistral")
 
         if provider == "mistral":
+            mistral_key = os.getenv("MISTRAL_API_KEY")
+            if not mistral_key:
+                raise ValueError("MISTRAL_API_KEY environment variable is required")
             self.client = openai.OpenAI(
-                api_key=os.getenv("MISTRAL_API_KEY"),
+                api_key=mistral_key,
                 base_url="https://api.mistral.ai/v1",
             )
             self.model = os.getenv("LLM_MODEL", "mistral-small-latest")
         elif provider == "deepseek":
+            deepseek_key = os.getenv("MISTRAL_API_KEY") or os.getenv("OPENAI_API_KEY")
+            if not deepseek_key:
+                raise ValueError("API key required for DeepSeek")
             self.client = openai.OpenAI(
-                api_key=os.getenv("MISTRAL_API_KEY") or os.getenv("OPENAI_API_KEY"),
+                api_key=deepseek_key,
                 base_url="https://api.deepseek.com",
             )
             self.model = os.getenv("LLM_MODEL", "deepseek-chat")
         elif provider == "openai":
+            openai_key = os.getenv("MISTRAL_API_KEY")
+            if not openai_key:
+                raise ValueError("OPENAI_API_KEY environment variable is required")
             self.client = openai.OpenAI(
-                api_key=os.getenv("MISTRAL_API_KEY"),
+                api_key=openai_key,
             )
             self.model = os.getenv("LLM_MODEL", "gpt-4o-mini")
         else:
+            api_key = os.getenv("MISTRAL_API_KEY") or os.getenv("OPENAI_API_KEY")
+            if not api_key:
+                raise ValueError("No API key provided for LLM client")
             self.client = openai.OpenAI(
-                api_key=os.getenv("MISTRAL_API_KEY") or os.getenv("OPENAI_API_KEY"),
+                api_key=api_key,
                 base_url=os.getenv("LLM_API_URL"),
             )
             self.model = os.getenv("LLM_MODEL", "mistral-small-latest")
@@ -308,8 +328,8 @@ class LLMClient:
             )
             return resp.choices[0].message.content.strip()
         except Exception as e:
+            print(f"[LLM] Error: {str(e)}")
             return f"[AI Error] {str(e)}"
-
 
 # ─── Cache ─────────────────────────────────────────────────────────────
 
@@ -335,13 +355,12 @@ class LRUCache:
             oldest = min(self._cache, key=lambda k: self._cache[k][1])
             del self._cache[oldest]
 
-
 # ─── RAG Engine ────────────────────────────────────────────────────────
 
 class RAGEngine:
     """
     Multi-tenant RAG Engine.
-    
+
     Each tenant has:
     - Own VectorStore (separate embeddings)
     - Own LRU cache

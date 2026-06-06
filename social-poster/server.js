@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Social Poster — Unified Multi-Platform Poster API
- * 
+ *
  * โพสต์ไป TikTok + Facebook + IG + Twitter + Shopee + Lazada
  * ผ่าน API เดียว!
  */
@@ -173,7 +173,7 @@ app.post('/from-url', express.json(), async (req, res) => {
 app.post('/login', express.json(), async (req, res) => {
   const { platform, name } = req.body;
   if (!platform) return res.status(400).json({ error: 'platform required' });
-  
+
   try {
     const adapter = Engine.getAdapter(platform);
     res.json({
@@ -191,7 +191,16 @@ app.post('/login', express.json(), async (req, res) => {
 // ═══ Queue ═══
 app.get('/queue', (req, res) => {
   const qf = path.join(ROOT, 'queue.json');
-  try { if (fs.existsSync(qf)) return res.json({ queue: JSON.parse(fs.readFileSync(qf)) }); } catch(e) {}
+  try {
+    if (fs.existsSync(qf)) {
+      const content = fs.readFileSync(qf, 'utf-8');
+      if (content.trim()) {
+        return res.json({ queue: JSON.parse(content) });
+      }
+    }
+  } catch(e) {
+    console.error('Error reading queue file:', e);
+  }
   res.json({ queue: [] });
 });
 
@@ -199,9 +208,14 @@ app.get('/queue', (req, res) => {
 app.get('/logs', (req, res) => {
   const lf = path.join(LOG_DIR, 'posts.jsonl');
   if (!fs.existsSync(lf)) return res.json({ posts: [] });
-  const lines = fs.readFileSync(lf, 'utf-8').trim().split('\n').reverse().slice(0, 100);
-  const posts = lines.map(l => { try { return JSON.parse(l); } catch(e) { return null; } }).filter(Boolean);
-  res.json({ posts });
+  try {
+    const lines = fs.readFileSync(lf, 'utf-8').trim().split('\n').reverse().slice(0, 100);
+    const posts = lines.map(l => { try { return JSON.parse(l); } catch(e) { return null; } }).filter(Boolean);
+    res.json({ posts });
+  } catch(e) {
+    console.error('Error reading logs:', e);
+    res.json({ posts: [] });
+  }
 });
 
 // ═══ CLI tool ═══
@@ -211,7 +225,7 @@ const CLI_PATH = path.join(ROOT, 'cli.js');
 function renderPlatformButtons(platforms) {
   const social = platforms.filter(p => p.type === 'social');
   const commerce = platforms.filter(p => p.type === 'commerce');
-  
+
   function btnHTML(list) {
     return list.map(p => {
       const name = p.name.charAt(0).toUpperCase() + p.name.slice(1);
@@ -223,7 +237,7 @@ function renderPlatformButtons(platforms) {
         '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg></div></div>';
     }).join('');
   }
-  
+
   return (social.length ? '<div class="mb-4"><p class="text-xs text-white/30 mb-2 uppercase tracking-wider">Social</p>' + btnHTML(social) + '</div>' : '') +
     (commerce.length ? '<div><p class="text-xs text-white/30 mb-2 uppercase tracking-wider">E-Commerce</p>' + btnHTML(commerce) + '</div>' : '');
 }
@@ -286,7 +300,7 @@ app.get('/', (req, res) => {
     <div class="col-span-1">
       <div class="card">
         <h2 class="text-sm font-semibold text-white/80 mb-4">📍 Platform(s)</h2>
-        
+
         ${platformBtns}
       </div>
     </div>
@@ -295,7 +309,7 @@ app.get('/', (req, res) => {
     <div class="col-span-2">
       <div class="card mb-4">
         <h2 class="text-sm font-semibold text-white/80 mb-4">📝 Content</h2>
-        
+
         <!-- Tabs -->
         <div class="flex gap-1 mb-4 bg-white/5 rounded-xl p-1">
           <button class="flex-1 py-2 text-sm font-medium rounded-lg bg-accent text-white" onclick="switchTab('social', this)">📹 Social Post</button>
@@ -305,7 +319,7 @@ app.get('/', (req, res) => {
         <!-- Social Tab -->
         <div id="tab-social">
           <div class="mb-4">
-            <div class="border-2 border-dashed border-white/10 rounded-2xl p-8 text-center cursor-pointer hover:border-accent/40 transition-all" 
+            <div class="border-2 border-dashed border-white/10 rounded-2xl p-8 text-center cursor-pointer hover:border-accent/40 transition-all"
                  onclick="document.getElementById('media-input').click()" id="drop-zone">
               <div class="text-3xl mb-2">📤</div>
               <p class="text-sm text-white/60">Drop video/image or click to upload</p>
@@ -314,7 +328,7 @@ app.get('/', (req, res) => {
             </div>
             <div id="file-info" class="hidden mt-2 text-xs text-white/40"></div>
           </div>
-          
+
           <div class="mb-4">
             <label class="text-xs text-white/40 mb-1.5 block">Caption / Description</label>
             <textarea id="caption" rows="3" placeholder="เขียน caption ที่นี่... #hashtags"></textarea>
@@ -431,13 +445,13 @@ function handleProdImages(input) {
 
 async function postToAll() {
   if (selected.size === 0) { setStatus('❌ Select at least one platform', 'text-red-400'); return; }
-  
+
   const tab = document.querySelector('#tab-social').classList.contains('hidden') ? 'product' : 'social';
   setStatus('⏳ Posting...', 'text-yellow-400');
-  
+
   const form = new FormData();
   form.append('platforms', JSON.stringify(Array.from(selected)));
-  
+
   if (tab === 'social') {
     if (mediaFile) form.append('media', mediaFile);
     form.append('caption', document.getElementById('caption').value);
@@ -451,12 +465,12 @@ async function postToAll() {
     form.append('product', JSON.stringify(product));
     prodImageFiles.forEach(f => form.append('images', f));
   }
-  
+
   form.append('account', document.getElementById('account').value);
-  
+
   const schedule = document.getElementById('schedule-time').value;
   if (schedule) form.append('schedule_time', new Date(schedule).toISOString());
-  
+
   try {
     const resp = await fetch('/post', { method: 'POST', body: form });
     const data = await resp.json();
@@ -478,18 +492,18 @@ async function loadLogs() {
     const resp = await fetch('/logs');
     const data = await resp.json();
     const list = document.getElementById('log-list');
-    
+
     if (data.posts.length === 0) {
       list.innerHTML = '<div class="text-xs text-white/20 text-center py-8">No posts yet</div>';
       document.getElementById('stat-today').textContent = '0';
       return;
     }
-    
+
     const today = new Date().toISOString().split('T')[0];
     const todayCount = data.posts.filter(p => p.time?.startsWith(today)).length;
     document.getElementById('stat-today').textContent = todayCount;
-    
-    list.innerHTML = data.posts.slice(0, 30).map(p => 
+
+    list.innerHTML = data.posts.slice(0, 30).map(p =>
       \`<div class="flex items-center gap-3 text-xs py-1.5">
         <span class="text-white/30">\${new Date(p.time).toLocaleTimeString('th-TH', {hour:'2-digit',minute:'2-digit'})}</span>
         <span class="flex gap-1">\${(p.platforms || []).map(pl => {
@@ -499,7 +513,7 @@ async function loadLogs() {
         <span class="text-white/50 truncate flex-1">\${p.caption || '(no caption)'}</span>
       </div>\`
     ).join('');
-    
+
   } catch(e) {
     console.log('Log load error:', e);
   }
